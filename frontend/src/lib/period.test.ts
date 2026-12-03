@@ -55,3 +55,26 @@ describe('period (月末のN稼働日前締め)', () => {
     }
   })
 })
+
+// backend/app/periods.py と同じ値を返すことの確認（tests/test_periods.py と同じ表）。
+// 親タスクの未割当はサーバが月単位で計算するので、月の切り方が食い違うと
+// 月表示で入れた見積がずれた週の集まりで計算される。
+describe('server parity (backend/app/periods.py)', () => {
+  it('holiday counts per year', () => {
+    const counts: Record<number, number> = { 2025: 19, 2026: 18, 2027: 17, 2028: 16, 2029: 19, 2030: 19 }
+    for (const [y, n] of Object.entries(counts)) expect(jpHolidays(Number(y)).size).toBe(n)
+    expect(jpHolidays(2026).has('2026-09-22')).toBe(true) // 国民の休日
+  })
+  it('period of a date', () => {
+    const cases: Array<[string, number, string]> = [
+      ['2026-12-28', 0, '2026-12'],
+      ['2026-12-28', 3, '2026-12'],
+      ['2026-12-29', 3, '2027-01'],
+      ['2030-01-28', 5, '2030-02'],
+      ['2030-01-21', 5, '2030-01'],
+      ['2027-01-01', 0, '2027-01'],
+    ]
+    for (const [iso, off, label] of cases)
+      expect(periodForDate(iso, { offset_business_days: off }).label).toBe(label)
+  })
+})

@@ -188,6 +188,8 @@ class RowOut(BaseModel):
     progress_week: Optional[date] = None
     # Predecessor task ids (先行タスク).
     depends_on: list[int] = Field(default_factory=list)
+    # 親タスク: この月（期間の月の1日）まで内訳確定。Null = 未確定。
+    breakdown_until: Optional[date] = None
 
 
 class RowCreate(BaseModel):
@@ -247,6 +249,12 @@ class CellNoteIn(BaseModel):
     text: str = ""
 
 
+class BreakdownUpdate(BaseModel):
+    """親タスクの「◯月まで内訳確定」。until = その期間の月の1日、null で取り消し。"""
+
+    until: Optional[date] = None
+
+
 class RowUpdate(BaseModel):
     data: dict[str, Any]
     version: int
@@ -266,12 +274,15 @@ class EffortOut(BaseModel):
     week_start: date
     planned_hours: Optional[float] = None
     actual_hours: Optional[float] = None
+    # 子を持つ親の見積（親に入れた数字）。planned_hours はそこから計算した未割当。
+    estimate_hours: Optional[float] = None
     version: int
 
 
 class EffortUpsert(BaseModel):
     planned_hours: Optional[float] = None
     actual_hours: Optional[float] = None
+    estimate_hours: Optional[float] = None
     version: Optional[int] = None
 
 
@@ -282,6 +293,7 @@ class EffortBulkItem(BaseModel):
     week_start: date
     planned_hours: Optional[float] = None
     actual_hours: Optional[float] = None
+    estimate_hours: Optional[float] = None
 
 
 class EffortBulkRequest(BaseModel):

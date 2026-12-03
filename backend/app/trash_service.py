@@ -23,7 +23,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from app import history_service
+from app import effort_rollup, history_service
 from app.backup_service import _coerce_for_insert, _json_safe, _resync_sequence
 from app.models import (
     CellNote,
@@ -141,6 +141,10 @@ def trash_rows(db: Session, user: User, sheet: Sheet, selected: list[Row]) -> De
         if r.parent_row_id is None or r.parent_row_id not in selected_ids:
             db.delete(r)
     db.flush()
+    # 子だけが消えた親は、未割当（＝親の予定）を計算し直す。
+    effort_rollup.recompute_parents(
+        db, {r.parent_row_id for r in selected if r.parent_row_id not in selected_ids}
+    )
     return batch
 
 
@@ -171,6 +175,18 @@ def restore(db: Session, user: User, batch: DeletedRowBatch) -> dict[str, Any]:
             notes.append(
                 f"「{r.get('key_value') or ''}」の親タスクが見つからないため、親なしの行として戻しました"
             )
+
+    # 子だけを戻すとき、その親がいま子を持っていなければ、親の予定を見積として控える
+    # （子タスクの追加と同じ扱い。消している間に親へ入れた数字が見積になる）。
+    living_parents = {
+        int(r["parent_row_id"])
+        for r in rows
+        if r.get("parent_row_id") and int(r["parent_row_id"]) not in restoring
+    }
+    for pid in living_parents:
+        p = db.get(Row, pid)
+        if p is not None:
+            effort_rollup.before_first_child(db, p)
 
     # 親 → 子 の順に入れる（parent_row_id の外部キーは1行ずつ確かめられる）。
     rows.sort(key=lambda r: (r.get("parent_row_id") is not None, int(r["id"])))
@@ -207,6 +223,7 @@ def restore(db: Session, user: User, batch: DeletedRowBatch) -> dict[str, Any]:
     for name in ("rows", "effort_entries", "row_milestones", "cell_notes"):
         _resync_sequence(db, name)
 
+    effort_rollup.recompute_parents(db, living_parents)
     db.delete(batch)
     db.flush()
     return {"restored": len(ids), "row_ids": ids, "notes": notes}

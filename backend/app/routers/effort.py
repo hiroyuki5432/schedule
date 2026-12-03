@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import history_service
+from app import effort_rollup, history_service
 from app.db import get_db
 from app.deps import get_row_for_user, get_sheet_for_user
 from app.models import EffortEntry, Row, User
@@ -17,6 +17,36 @@ from app.schemas import EffortBulkRequest, EffortOut, EffortUpsert
 from app.security import current_user
 
 router = APIRouter(prefix="/api", tags=["effort"])
+
+FIELDS = ("planned_hours", "actual_hours", "estimate_hours")
+
+PARENT_PLANNED_MSG = (
+    "子タスクを持つ親の予定は直接入れられません（子の合計＋未割当で決まります）。"
+    "親の数字は月表示で「見積」として入れてください。画面が古い場合は再読み込みしてください。"
+)
+
+
+def _parents_with_children(db: Session, row_ids) -> set[int]:
+    ids = list({int(r) for r in row_ids})
+    if not ids:
+        return set()
+    return set(
+        db.execute(
+            select(Row.parent_row_id).where(Row.parent_row_id.in_(ids)).distinct()
+        ).scalars()
+    )
+
+
+def _affected_parents(rows: dict[int, Row], items: list[tuple[int, set[str]]], parents: set[int]):
+    """この書き込みで未割当が変わりうる親。子の予定 → その親、親の見積 → 親自身。"""
+    out: set[int] = set()
+    for row_id, fields in items:
+        r = rows[row_id]
+        if "planned_hours" in fields and r.parent_row_id is not None:
+            out.add(r.parent_row_id)
+        if "estimate_hours" in fields and row_id in parents:
+            out.add(row_id)
+    return out
 
 
 @router.get("/sheets/{sheet_id}/effort", response_model=list[EffortOut])
@@ -58,6 +88,10 @@ def upsert_effort(
     ).scalar_one_or_none()
 
     provided_fields = payload.model_dump(exclude_unset=True)
+    parents = _parents_with_children(db, [row_id])
+    if "planned_hours" in provided_fields and row_id in parents:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=PARENT_PLANNED_MSG)
+    affected = _affected_parents({row_id: row}, [(row_id, set(provided_fields))], parents)
 
     if entry is None:
         # Create. A provided version is ignored for the create case (treated as new).
@@ -66,11 +100,12 @@ def upsert_effort(
             week_start=week_start,
             planned_hours=payload.planned_hours,
             actual_hours=payload.actual_hours,
+            estimate_hours=payload.estimate_hours,
             version=1,
             updated_by=user.id,
         )
         db.add(entry)
-        for field in ("planned_hours", "actual_hours"):
+        for field in FIELDS:
             if field in provided_fields:
                 history_service.record_effort(
                     db,
@@ -81,6 +116,7 @@ def upsert_effort(
                     old=None,
                     new=provided_fields[field],
                 )
+        effort_rollup.recompute_parents(db, affected)
         db.commit()
         db.refresh(entry)
         return EffortOut.model_validate(entry)
@@ -94,7 +130,7 @@ def upsert_effort(
             ),
         )
     # Only overwrite fields that were explicitly provided.
-    for field in ("planned_hours", "actual_hours"):
+    for field in FIELDS:
         if field not in provided_fields:
             continue
         history_service.record_effort(
@@ -109,6 +145,7 @@ def upsert_effort(
         setattr(entry, field, provided_fields[field])
     entry.version = entry.version + 1
     entry.updated_by = user.id
+    effort_rollup.recompute_parents(db, affected)
     db.commit()
     db.refresh(entry)
     return EffortOut.model_validate(entry)
@@ -135,6 +172,15 @@ def bulk_upsert_effort(
         if item.row_id not in rows:
             rows[item.row_id] = get_row_for_user(db, item.row_id, user)
 
+    parents = _parents_with_children(db, rows.keys())
+    provided_by_item = [item.model_dump(exclude_unset=True) for item in payload.items]
+    for item, provided in zip(payload.items, provided_by_item):
+        if "planned_hours" in provided and item.row_id in parents:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=PARENT_PLANNED_MSG)
+    affected = _affected_parents(
+        rows, [(i.row_id, set(p)) for i, p in zip(payload.items, provided_by_item)], parents
+    )
+
     keys = {(i.row_id, i.week_start) for i in payload.items}
     existing = {
         (e.row_id, e.week_start): e
@@ -145,8 +191,7 @@ def bulk_upsert_effort(
     }
 
     out: list[EffortEntry] = []
-    for item in payload.items:
-        provided = item.model_dump(exclude_unset=True)
+    for item, provided in zip(payload.items, provided_by_item):
         entry = existing.get((item.row_id, item.week_start))
         if entry is None:
             entry = EffortEntry(
@@ -160,7 +205,7 @@ def bulk_upsert_effort(
         else:
             entry.version = entry.version + 1
             entry.updated_by = user.id
-        for field in ("planned_hours", "actual_hours"):
+        for field in FIELDS:
             if field not in provided:
                 continue
             history_service.record_effort(
@@ -175,6 +220,7 @@ def bulk_upsert_effort(
             setattr(entry, field, provided[field])
         out.append(entry)
 
+    effort_rollup.recompute_parents(db, affected)
     db.commit()
     for e in out:
         db.refresh(e)

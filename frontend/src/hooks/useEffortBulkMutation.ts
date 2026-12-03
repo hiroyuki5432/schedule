@@ -10,7 +10,7 @@ import type { Effort, EffortBulkItem } from '@/types/api'
 export interface BulkEffortEdit {
   rowId: string
   weekStart: string
-  field: 'planned_hours' | 'actual_hours'
+  field: 'planned_hours' | 'actual_hours' | 'estimate_hours'
   value: number | null
 }
 
@@ -62,6 +62,7 @@ function applyAll(list: Effort[], edits: BulkEffortEdit[]): Effort[] {
         week_start: edit.weekStart,
         planned_hours: edit.field === 'planned_hours' ? edit.value : null,
         actual_hours: edit.field === 'actual_hours' ? edit.value : null,
+        estimate_hours: edit.field === 'estimate_hours' ? edit.value : null,
       })
     }
   }

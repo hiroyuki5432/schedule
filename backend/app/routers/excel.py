@@ -35,6 +35,7 @@ from app.date_values import is_date_placeholder, normalize_date_text, parse_date
 from app.schemas import COMPUTED_COLUMN_TYPES
 from app.security import current_user
 from app.weeks import current_week_start, week_start_of
+from app import effort_rollup
 from app.worklog_service import org_week_start_weekday
 
 router = APIRouter(prefix="/api/sheets", tags=["excel"])
@@ -852,6 +853,17 @@ def _import_rows(
     today = date.today()
     cur_week = current_week_start(week_weekday)
     created = updated = 0
+    # 子を持つ親の予定は「子の合計＋未割当」で決まる（app.effort_rollup）ので、
+    # 取り込みでは書かない。子の予定を書いた親は、最後に未割当を計算し直す。
+    parents_with_kids = set(
+        db.execute(
+            select(Row.parent_row_id)
+            .where(Row.sheet_id == sheet.id, Row.parent_row_id.is_not(None))
+            .distinct()
+        ).scalars()
+    )
+    rollup_parents: set[int] = set()
+    skipped_parent_cells = 0
     deps_to_resolve: list[tuple[Row, list[str]]] = []
     #: 取り込んだプルダウン列の値（列ID → 値の集合）。行を回し終えてから選択肢に足す。
     seen_dropdown_values: dict[int, set[str]] = {}
@@ -954,6 +966,9 @@ def _import_rows(
                     EffortEntry.row_id == row.id, EffortEntry.week_start == wk
                 )
             ).scalar_one_or_none()
+            if wk >= today and row.id is not None and row.id in parents_with_kids:
+                skipped_parent_cells += 1
+                continue
             if entry is None:
                 entry = EffortEntry(row_id=row.id, week_start=wk, version=1, updated_by=user.id)
                 db.add(entry)
@@ -961,9 +976,19 @@ def _import_rows(
                 entry.actual_hours = hours
             else:
                 entry.planned_hours = hours
+                if row.parent_row_id is not None:
+                    rollup_parents.add(row.parent_row_id)
             entry.updated_by = user.id
 
     dropdown_notes = _grow_dropdown_options(columns, seen_dropdown_values)
+    if rollup_parents:
+        effort_rollup.recompute_parents(db, rollup_parents)
+    if skipped_parent_cells:
+        dropdown_notes = [
+            *dropdown_notes,
+            f"子タスクを持つ親の予定（{skipped_parent_cells}セル）は取り込みませんでした。"
+            "親の予定は子の合計＋未割当で決まります。親の見積はスケジュールの月表示で入れてください。",
+        ]
 
     # Resolve 先行タスク (key_value → row id, first match in the sheet).
     if deps_to_resolve:

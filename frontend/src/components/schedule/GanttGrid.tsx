@@ -29,7 +29,7 @@ import { ID_COL_KEY, defaultColWidth, fitWidth, useColumnWidths } from '@/lib/co
 import { useComputedValues } from '@/hooks/useComputedValues'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { DiamondIcon, ExpandIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
+import { DiamondIcon, ExpandIcon, FilterIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
 import { isComputed } from '@/lib/computed'
 import { cn, fmtHours, normalizeDateForSort } from '@/lib/format'
 import { toast } from '@/lib/toast'
@@ -198,7 +198,8 @@ function measureValue(
 export interface WeekEdit {
   rowId: string
   weekStart: string
-  field: 'planned_hours' | 'actual_hours'
+  /** estimate_hours = 子を持つ親の見積（月表示で親に入れた数字）。 */
+  field: 'planned_hours' | 'actual_hours' | 'estimate_hours'
   value: number | null
   /** The value before this edit — lets the page offer 元に戻す (Ctrl+Z). */
   prev: number | null
@@ -288,6 +289,10 @@ interface Props {
   onAttrEdits?: (edits: CellEdit[], label: string) => void
   /** 末尾の「＋ 新規行」。押すと空の行を末尾に足す。 */
   onAddRow?: () => void
+  /** 親タスクの「◯月まで内訳確定」（until = 期間の月の1日、null で取り消し）。 */
+  onSetBreakdown?: (row: Row, until: string | null) => void
+  /** 右クリックに出す確定の候補（今月・来月）。 */
+  breakdownChoices?: Array<{ label: string; until: string }>
 }
 
 interface EditingCell {
@@ -337,6 +342,8 @@ export function GanttGrid({
   onInsertRow,
   onAttrEdits,
   onAddRow,
+  onSetBreakdown,
+  breakdownChoices,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const didScrollRef = useRef(false)
@@ -557,12 +564,15 @@ export function GanttGrid({
     }
   }, [pinnedW, attrW, weekColWidth, weeks.length])
 
-  /** Week indices currently worth rendering (viewport + overscan). */
+  /** Week indices currently worth rendering (viewport + overscan). 列数で頭打ちに
+   *  する — 週→月に切り替えた直後の1回は、週表示の範囲のまま描こうとして
+   *  存在しない列を読み、画面全体が落ちていた。 */
   const visibleWeeks = useMemo(() => {
     const out: number[] = []
-    for (let i = weekRange[0]; i < weekRange[1]; i++) out.push(i)
+    const end = Math.min(weekRange[1], weeks.length)
+    for (let i = weekRange[0]; i < end; i++) out.push(i)
     return out
-  }, [weekRange])
+  }, [weekRange, weeks.length])
 
   /** Scroll horizontally so a week column is not hidden behind the frozen area. */
   const ensureWeekVisible = useCallback(
@@ -590,11 +600,12 @@ export function GanttGrid({
     return m
   }, [displayRows])
 
-  /** Can this cell take a typed value? Past weeks hold 実績 (entered on 日報),
-   *  and in month view a parent's cell is a read-only roll-up of its subtasks. */
+  /** Can this cell take a typed value? Past weeks hold 実績 (entered on 日報).
+   *  子を持つ親は月表示だけ（入れた数字は親の「見積」になる）。週表示の親は
+   *  子の合計＋未割当を見せるだけ。 */
   const isCellEditable = useCallback(
     (m: ScheduleRowModel, wi: number) =>
-      editable && wi >= lineIndex && (viewMode === 'week' || !m.hasChildren),
+      editable && wi >= lineIndex && (viewMode === 'month' || !m.hasChildren),
     [editable, lineIndex, viewMode],
   )
 
@@ -730,67 +741,42 @@ export function GanttGrid({
     [lineIndex, live],
   )
 
-  /** Turn a value the user typed into what gets stored. On a parent task the
-   *  entered number is the combined (親＋子) total, so we store the parent's own
-   *  share; a leaf stores the number as-is. */
-  const toStored = useCallback(
-    (m: ScheduleRowModel, wi: number, value: number | null): number | null => {
-      if (!m.hasChildren || value == null) return value
-      const childSum = m.childPlannedByWeek?.get(fmtISO(weeks[wi])) ?? 0
-      return Math.max(0, round1(value - childSum))
-    },
-    [weeks],
-  )
-
   /** Build the write for one cell, including the value it had before (for undo).
    *
-   *  Both `value` and `prev` are in STORED space (a parent's own share), not the
-   *  combined 親＋子 number the cell displays — undo writes `prev` straight back,
-   *  so mixing the two would inflate a parent by its children's hours. */
+   *  子を持つ親（月表示でだけ編集できる）は、入れた数字をその月の「見積」として
+   *  保存する。親の予定（未割当）はサーバが見積と子の合計から計算し直す
+   *  （backend/app/effort_rollup.py）ので、ここで引き算はしない。 */
   const buildEdit = useCallback(
     (m: ScheduleRowModel, wi: number, value: number | null): WeekEdit => {
       const past = wi < lineIndex && live
+      if (m.hasChildren && !past) {
+        const est = m.rollup?.estimate[wi] ?? 0
+        return {
+          rowId: m.row.id,
+          weekStart: fmtISO(weeks[wi]),
+          field: 'estimate_hours',
+          value,
+          prev: est ? round1(est) : null,
+        }
+      }
       const field = past ? 'actual_hours' : 'planned_hours'
       const cell = m.gantt.cells[wi]
       const shown = past ? cell?.actual : cell?.planned
-      const toStore = (v: number | null) =>
-        field === 'planned_hours' ? toStored(m, wi, v) : v
       return {
         rowId: m.row.id,
         weekStart: fmtISO(weeks[wi]),
         field,
-        value: toStore(value),
-        prev: shown ? toStore(round1(shown)) : null,
+        value,
+        prev: shown ? round1(shown) : null,
       }
     },
-    [weeks, toStored, lineIndex, live],
+    [weeks, lineIndex, live],
   )
 
-  /** Build the writes for a whole operation (range paste / range clear).
-   *
-   *  A parent's cell shows 親＋子 combined, and buildEdit stores `entered −
-   *  現在の子合計`. When the SAME operation also rewrites that parent's subtasks,
-   *  the child total is about to change, so using the current one would leave the
-   *  parent displaying entered + (child delta) instead of what was pasted. This
-   *  nets out that delta so the parent lands on the number the user actually
-   *  entered. */
+  /** Build the writes for a whole operation (range paste / range clear). */
   const buildEdits = useCallback(
-    (cells: Array<{ m: ScheduleRowModel; wi: number; value: number | null }>): WeekEdit[] => {
-      const childDelta = new Map<string, number>()
-      for (const { m, wi, value } of cells) {
-        if (!m.parentRowId) continue
-        const before = m.gantt.cells[wi]?.planned ?? 0
-        const key = `${m.parentRowId}|${wi}`
-        childDelta.set(key, (childDelta.get(key) ?? 0) + ((value ?? 0) - before))
-      }
-      return cells.map(({ m, wi, value }) => {
-        const edit = buildEdit(m, wi, value)
-        if (!m.hasChildren || edit.value == null || edit.field !== 'planned_hours') return edit
-        const delta = childDelta.get(`${String(m.row.id)}|${wi}`) ?? 0
-        if (delta === 0) return edit
-        return { ...edit, value: Math.max(0, round1(edit.value - delta)) }
-      })
-    },
+    (cells: Array<{ m: ScheduleRowModel; wi: number; value: number | null }>): WeekEdit[] =>
+      cells.map(({ m, wi, value }) => buildEdit(m, wi, value)),
     [buildEdit],
   )
 
@@ -823,7 +809,7 @@ export function GanttGrid({
 
   // Spreadsheet-style cell navigation: from the currently-edited week cell, move
   // to the next editable cell in `dir` (Tab/Shift+Tab/arrows/Enter). Skips
-  // non-editable cells (past weeks, parent rows in month view); stops at the grid
+  // non-editable cells (past weeks, parent rows in week view); stops at the grid
   // edge by closing the editor.
   const moveEditing = useCallback(
     (from: EditingCell, dir: 'up' | 'down' | 'left' | 'right') => {
@@ -906,7 +892,7 @@ export function GanttGrid({
   )
 
   /** Paste TSV (from this grid or from Excel) starting at the selection's
-   *  top-left. Cells that can't take a value — past weeks, parent roll-ups in
+   *  top-left. Cells that can't take a value — past weeks, parent roll-ups (week view) in
    *  month view — are skipped rather than silently dropping the whole paste. */
   const handlePaste = useCallback(
     (e: React.ClipboardEvent) => {
@@ -1315,6 +1301,41 @@ export function GanttGrid({
     : `基準 ${fmtMD(weeks[lineIndex] ?? new Date())}`
 
   const isMonth = viewMode === 'month'
+  /** 親の列に添える小さな印: 未割当（未）・見積超過（超）。過去の基準週の表示では出さない。 */
+  function parentMark(m: ScheduleRowModel, wi: number): CellMark | undefined {
+    const r = m.rollup
+    if (!r || !live) return undefined
+    const un = r.unalloc[wi] ?? 0
+    const est = r.estimate[wi] ?? 0
+    const ch = r.child[wi] ?? 0
+    if (isMonth && !r.confirmed[wi] && est > 0 && ch > est + 0.005)
+      return { text: `超${fmtHours(ch - est)}`, tone: 'over' }
+    if (un > 0.005)
+      return { text: `未${fmtHours(un)}`, tone: isMonth && wi <= lineIndex ? 'warn' : 'info' }
+    return undefined
+  }
+
+  /** 親の列の内訳（ツールチップ用）。 */
+  function parentTip(m: ScheduleRowModel, wi: number): string {
+    const r = m.rollup
+    if (!r) return ''
+    const un = round1(r.unalloc[wi] ?? 0)
+    const est = round1(r.estimate[wi] ?? 0)
+    const ch = round1(r.child[wi] ?? 0)
+    const lines = [`子の合計 ${ch}h ＋ 未割当 ${un}h`]
+    if (est > 0) {
+      if (r.confirmed[wi]) lines.push(`内訳確定済み（当初見積 ${est}h）`)
+      else if (isMonth && ch > est) lines.push(`見積 ${est}h を ${round1(ch - est)}h 超過`)
+      else lines.push(`見積 ${est}h`)
+    } else if (r.confirmed[wi]) {
+      lines.push('内訳確定済み')
+    }
+    if (isMonth && un > 0 && wi <= lineIndex)
+      lines.push('<span style="color:#F2D49B">未割当が残っています — 右クリック →「内訳を確定」</span>')
+    if (!isMonth) lines.push('<span style="color:#CFCBB8">親の見積は月表示で入れます</span>')
+    return `<br>${lines.join('<br>')}`
+  }
+
   function tooltipFor(
     model: ScheduleRowModel,
     cell: WeekCell | null | undefined,
@@ -1342,7 +1363,7 @@ export function GanttGrid({
     const ms = tip
       ? `<br><span style="color:${cell.msDelayDays && cell.msDelayDays > 0 ? '#F2B8A0' : '#CFE0D7'}">◇ ${esc(tip)}</span>`
       : ''
-    return `<b style="font-weight:600">${esc(model.keyValue)}</b>${phase}<br>${when}<br>予定 ${round1(planned)}h ／ 実績 ${round1(actual)}h ／ 差 ${diff > 0 ? '+' : ''}${diff}h${chg}${ms}${memo}`
+    return `<b style="font-weight:600">${esc(model.keyValue)}</b>${phase}<br>${when}<br>予定 ${round1(planned)}h ／ 実績 ${round1(actual)}h ／ 差 ${diff > 0 ? '+' : ''}${diff}h${parentTip(model, wi)}${chg}${ms}${memo}`
   }
 
   return (
@@ -1485,6 +1506,43 @@ export function GanttGrid({
             // 親タスク（子を持つ行）は地色を少し濃く、子タスクは通常の色のまま
             // 字下げ＋「└」で見分ける。
             const isParent = !isChild && model.hasChildren
+            // 先行タスクの件数・逆ザヤ（⚠）。無いときは出さない。行にマウスを載せると
+            // 操作ボタンの重ねが出るので、そのときは重ねの中（先頭）に同じものを出す
+            // （重ねの下に隠れて警告が読めなくなるため）。
+            const depBadge = (extra: string) => {
+              const depCount = model.row.depends_on?.length ?? 0
+              const viol = model.depViolations.length > 0
+              if (depCount === 0 && !viol) return null
+              return (
+                <button
+                  type="button"
+                  onClick={() => onEditDeps(model.row)}
+                  title={
+                    viol
+                      ? `逆ザヤ: ${model.depViolations
+                          .map((v) => `${v.predKey} の完了前に開始（${v.weeks}週）`)
+                          .join(' / ')}`
+                      : `先行タスク ${depCount}件（クリックで編集）`
+                  }
+                  className={cn(
+                    'flex h-5 flex-shrink-0 items-center gap-0.5 rounded px-1 text-[10px]',
+                    viol
+                      ? 'bg-[#FAE6E0] font-semibold text-[#A8442B]'
+                      : 'text-[var(--ink3)] hover:bg-[var(--line2)]',
+                    extra,
+                  )}
+                >
+                  {viol ? (
+                    <span className="leading-none">⚠{model.depViolations.length}</span>
+                  ) : (
+                    <>
+                      <LinkGlyph />
+                      <span className="font-medium">{depCount}</span>
+                    </>
+                  )}
+                </button>
+              )
+            }
             const rowBg = isFocus
               ? 'bg-[#FCEFD0]'
               : isParent
@@ -1591,46 +1649,12 @@ export function GanttGrid({
                         {model.childCount}
                       </span>
                     )}
-                    {(() => {
-                      const depCount = model.row.depends_on?.length ?? 0
-                      const viol = model.depViolations.length > 0
-                      const show = depCount > 0 || viol
-                      // 先行タスクがあるとき（件数・逆ザヤの警告）だけ、常時見せるので
-                      // 幅を取る。無いときの「設定」ボタンは下のホバー用の重ねに回す。
-                      if (!show) return null
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => onEditDeps(model.row)}
-                          title={
-                            viol
-                              ? `逆ザヤ: ${model.depViolations
-                                  .map((v) => `${v.predKey} の完了前に開始（${v.weeks}週）`)
-                                  .join(' / ')}`
-                              : `先行タスク ${depCount}件（クリックで編集）`
-                          }
-                          className={cn(
-                            'flex h-5 flex-shrink-0 items-center gap-0.5 rounded px-1 text-[10px]',
-                            viol
-                              ? 'bg-[#FAE6E0] font-semibold text-[#A8442B]'
-                              : 'text-[var(--ink3)] hover:bg-[var(--line2)]',
-                          )}
-                        >
-                          {viol ? (
-                            <span className="leading-none">⚠{model.depViolations.length}</span>
-                          ) : (
-                            <>
-                              <LinkGlyph />
-                              {depCount > 0 && <span className="font-medium">{depCount}</span>}
-                            </>
-                          )}
-                        </button>
-                      )
-                    })()}
+                    {depBadge('group-focus-within/row:hidden group-hover/row:hidden')}
                     {/* 行にマウスを載せたときだけ出る操作（先行タスク・子タスク・削除）。
                         以前は透明にしただけで幅を確保していたため、ID の文字が
                         「E2…」まで削られていた。重ねて出すので ID の幅を使わない。 */}
                     <div className="absolute right-0.5 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
+                      {depBadge('')}
                       <button
                         type="button"
                         title="このタスクを開く（全項目の編集・変更履歴）"
@@ -1786,11 +1810,9 @@ export function GanttGrid({
                     const cell = model.gantt.cells[wi]
                     // Past weeks show ACTUAL, which is now derived from 日報
                     // (work logs) — so only planned (current/future) cells are
-                    // hand-editable. Actuals are entered on the 日報 page. Parent
-                    // cells ARE editable (week view only): the input is the
-                    // combined (親＋子) total and editing adjusts the parent's OWN
-                    // part (floored so the total never drops below the children's
-                    // sum). Month view keeps parents read-only (子合計は週単位のため).
+                    // hand-editable. Actuals are entered on the 日報 page. 子を持つ
+                    // 親は月表示でだけ入力でき、入れた数字はその月の見積になる
+                    // （表示は子の合計＋未割当。isCellEditable / buildEdit）。
                     const cellEditable = isCellEditable(model, wi)
                     const isEditing =
                       editing?.rowId === model.row.id && editing.wi === wi
@@ -1835,6 +1857,7 @@ export function GanttGrid({
                         live={live}
                         editable={cellEditable}
                         selected={selected}
+                        mark={parentMark(model, wi)}
                         onMouseDown={(e) => {
                           // Left button only; Shift extends the existing range.
                           if (e.button !== 0) return
@@ -1868,6 +1891,7 @@ export function GanttGrid({
                           }
                           if (
                             !weekNote &&
+                            !model.rollup?.estimate[wi] &&
                             (!cell || ((cell.planned ?? 0) <= 0 && (cell.actual ?? 0) <= 0))
                           ) {
                             hideTip()
@@ -2166,6 +2190,28 @@ export function GanttGrid({
                   disabled: model.depth === 1,
                   onClick: () => onAddChild(model.row),
                 },
+                // 親タスク: 「◯月まで内訳確定」— その月までは未割当を捨て、子の合計だけにする。
+                ...(model.hasChildren && editable && onSetBreakdown && breakdownChoices
+                  ? [
+                      ...breakdownChoices.map((c, i) => ({
+                        key: `bd-${c.until}`,
+                        label: `${c.label}まで内訳を確定`,
+                        separatorBefore: i === 0,
+                        disabled: (model.row.breakdown_until ?? null) === c.until,
+                        hint: (model.row.breakdown_until ?? null) === c.until ? '確定済み' : undefined,
+                        onClick: () => onSetBreakdown(model.row, c.until),
+                      })),
+                      ...(model.row.breakdown_until
+                        ? [
+                            {
+                              key: 'bd-clear',
+                              label: `内訳確定を取り消す（${Number(model.row.breakdown_until.slice(5, 7))}月まで確定中）`,
+                              onClick: () => onSetBreakdown(model.row, null),
+                            },
+                          ]
+                        : []),
+                    ]
+                  : []),
                 {
                   key: 'delete',
                   label: '行を削除',
@@ -2352,13 +2398,16 @@ function AttrHead({
       <button
         type="button"
         onClick={onToggleMenu}
-        title={filter ? '絞り込み中（クリックで変更・解除）' : 'クリックで絞り込み'}
+        title={filter ? '絞り込み中（クリックで変更・解除）' : 'この列で絞り込む（フィルタ）'}
         className={cn(
-          'mr-1.5 flex-shrink-0 rounded px-0.5 text-[11px] leading-none hover:bg-[var(--line2)]',
-          filter ? 'text-[var(--green-d)]' : 'text-[var(--ink3)]',
+          'mr-1.5 flex h-[20px] w-[20px] flex-shrink-0 items-center justify-center rounded-full',
+          filter
+            ? 'bg-[var(--green)] text-white'
+            : 'text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]',
         )}
+        aria-label={filter ? '絞り込み中（変更・解除）' : 'この列で絞り込む'}
       >
-        {filter ? '⏷' : '⋮'}
+        <FilterIcon className="h-[12px] w-[12px]" />
       </button>
       <div
         onMouseDown={onResizeStart}
@@ -2455,7 +2504,7 @@ function EditableKey({
   return (
     <button
       type="button"
-      title={value ? `${value} — クリックでID編集` : 'IDを編集（クリック）'}
+      title={value ? `${value} — ダブルクリックでID編集` : 'IDを編集（ダブルクリック）'}
       data-cell-editor
       onClick={() => setEditing(true)}
       className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left hover:text-[var(--green-d)] hover:underline"
@@ -2634,6 +2683,43 @@ function ReadonlyCell({
   )
 }
 
+/** 親の列に添える印。info=未割当、warn=締めた月（今月以前）に未割当が残る、over=見積超過。 */
+interface CellMark {
+  text: string
+  tone: 'info' | 'warn' | 'over'
+}
+
+const MARK_COLOR: Record<CellMark['tone'], string> = {
+  info: '#5B7FA6',
+  warn: '#B7791F',
+  over: '#B4533A',
+}
+
+/** 月表示（幅がある）は小さな文字で併記、週表示（22px）は右下の三角だけ
+ *  （右上の三角はセルのメモが使っている）。
+ *  詳しい内訳はツールチップ。 */
+function CellMarkView({ mark, wide }: { mark: CellMark; wide: boolean }) {
+  const color = MARK_COLOR[mark.tone]
+  if (wide)
+    return (
+      <span
+        className="pointer-events-none absolute bottom-[1px] right-[2px] z-[2] text-[8px] font-semibold leading-none"
+        style={{ color }}
+      >
+        {mark.text}
+      </span>
+    )
+  return (
+    <span
+      className="pointer-events-none absolute bottom-0 right-0 z-[2] h-0 w-0"
+      style={{
+        borderBottom: `6px solid ${color}`,
+        borderLeft: '6px solid transparent',
+      }}
+    />
+  )
+}
+
 interface WeekCellViewProps {
   /** この列の週（YYYY-MM-DD）。右クリックでメモを付けるときの目印。 */
   weekIso: string
@@ -2646,6 +2732,8 @@ interface WeekCellViewProps {
   editable: boolean
   /** Inside the current range selection — tinted so partial ranges stay legible. */
   selected: boolean
+  /** 親の列の印（未割当・見積超過）。 */
+  mark?: CellMark
   onMouseDown: (e: React.MouseEvent) => void
   onMouseUp: () => void
   onHover: (e: React.MouseEvent) => void
@@ -2662,6 +2750,7 @@ function WeekCellView({
   live,
   editable,
   selected,
+  mark,
   onMouseDown,
   onMouseUp,
   onHover,
@@ -2697,6 +2786,7 @@ function WeekCellView({
         />
       )}
       {note && <NoteMark />}
+      {mark && <CellMarkView mark={mark} wide={width >= 40} />}
       {(cell?.milestoneActual || cell?.milestoneMarker) && (
         <span
           title={cell ? milestoneTip(cell) : undefined}

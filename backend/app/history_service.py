@@ -160,7 +160,11 @@ def record_effort(
     """Log one weekly effort cell change (planned or actual hours)."""
     if _hours(old) == _hours(new):
         return
-    what = "予定工数" if field == "planned_hours" else "実績工数"
+    what = {
+        "planned_hours": "予定工数",
+        "actual_hours": "実績工数",
+        "estimate_hours": "見積（親）",
+    }.get(field, field)
     record(
         db,
         user=user,

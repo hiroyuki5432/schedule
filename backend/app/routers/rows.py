@@ -8,12 +8,13 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import history_service, trash_service
+from app import effort_rollup, history_service, trash_service
 from app.date_values import normalize_date_text
 from app.db import get_db
 from app.deps import get_row_for_user, get_sheet_for_user
 from app.models import Column, Row, RowEvent, Sheet, User
 from app.schemas import (
+    BreakdownUpdate,
     RowBulkDelete,
     RowBulkUpdate,
     RowCreate,
@@ -164,6 +165,8 @@ def create_row(
     )
     if anchored:
         row.sort_order = _make_room(db, anchored[0], anchored[1])
+    if parent is not None:
+        effort_rollup.before_first_child(db, parent)
     db.add(row)
     try:
         db.commit()
@@ -211,6 +214,8 @@ def create_child_row(
         created_by=user.id,
         updated_by=user.id,
     )
+    # 親に先に入れていた予定は「見積」として残す（子を作っても数字は動かない）。
+    effort_rollup.before_first_child(db, parent)
     db.add(row)
     try:
         db.commit()
@@ -292,6 +297,48 @@ def update_row(
         )
     db.refresh(row)
     return RowOut.model_validate(row)
+
+
+@router.put("/rows/{row_id}/breakdown", response_model=RowOut)
+def set_breakdown(
+    row_id: int,
+    payload: BreakdownUpdate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> Row:
+    """親タスクの「◯月まで内訳確定」を設定／取り消す。
+
+    確定した月までは未割当を 0 にし、親の予定は子の合計だけになる。見積は消さない
+    （当初見積として残り、取り消せば元の未割当に戻る）。
+    """
+    row = get_row_for_user(db, row_id, user)
+    if row.parent_row_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="内訳確定は親タスクにだけ設定できます"
+        )
+    until = payload.until.replace(day=1) if payload.until is not None else None
+    if until != row.breakdown_until:
+        old = row.breakdown_until
+        history_service.record(
+            db,
+            user=user,
+            row=row,
+            kind="update",
+            changes=[
+                (
+                    "内訳確定",
+                    f"{old.year}年{old.month}月まで" if old else "",
+                    f"{until.year}年{until.month}月まで" if until else "",
+                )
+            ],
+        )
+        row.breakdown_until = until
+        row.version = row.version + 1
+        row.updated_by = user.id
+        effort_rollup.recompute_parents(db, [row.id])
+        db.commit()
+        db.refresh(row)
+    return row
 
 
 @router.delete("/rows/{row_id}")

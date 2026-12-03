@@ -38,6 +38,18 @@ export const WEEK_COUNT = 156
 /** How many weeks before the current week the window starts. */
 export const WEEKS_BEFORE = 26
 
+/** 親タスクの内訳（列ごと）。配列は grid の列（週表示=週、月表示=月）と同じ並び。 */
+export interface ParentRollup {
+  /** 未割当（＝親の行そのものの予定）。 */
+  unalloc: number[]
+  /** 親に入れた見積。 */
+  estimate: number[]
+  /** 子の予定の合計。 */
+  child: number[]
+  /** その列の月が「内訳確定」済み（未割当は 0 扱い）。 */
+  confirmed: boolean[]
+}
+
 export interface ScheduleRowModel {
   row: Row
   keyValue: string
@@ -66,8 +78,12 @@ export interface ScheduleRowModel {
   actualPrev: number | null
   /** True when progress is a read-only roll-up (parent with children). */
   progressRollup: boolean
-  /** For parents: sum of children's planned hours per week_start (合算の下限). */
+  /** For parents: sum of children's planned hours per week_start. */
   childPlannedByWeek?: Map<string, number>
+  /** 子を持つ親だけ: 列（週または月）ごとの 未割当・見積・子の合計・内訳確定済みか。
+   *  親の表示 = 子の合計 ＋ 未割当（backend/app/effort_rollup.py が親の予定として
+   *  書き出している値）。 */
+  rollup?: ParentRollup
   /** Fraction the plan expects done by today (planned-to-date / planned-total). */
   expectedPct: number
   /** Behind schedule: progress below the expected fraction. */
@@ -129,6 +145,48 @@ interface MonthCol {
 /** Group Monday-anchored weeks into month columns. By default a week belongs to
  *  its start month; with a close-period (締め日) configured, it belongs to the
  *  period containing its week_start (要望: 月の集計をいつからいつまで). */
+/** 週（の開始日）が属する月を year*12+month0 で。buildMonthCols と同じ切り方
+ *  （＝ backend/app/periods.py の Closing.period_of）。 */
+export function periodIndexOf(d: Date, closing?: ClosingSettings): number {
+  if (closing && (closing.offset_business_days ?? 0) > 0) {
+    const p = periodForDate(fmtISO(d), closing)
+    return p.year * 12 + (p.month - 1)
+  }
+  return d.getFullYear() * 12 + d.getMonth()
+}
+
+function buildRollup(
+  weeks: Date[],
+  own: Map<string, Effort> | undefined,
+  childByWeek: Map<string, number>,
+  breakdownUntil: string | null | undefined,
+  closing?: ClosingSettings,
+): ParentRollup {
+  const until = breakdownUntil
+    ? Number(breakdownUntil.slice(0, 4)) * 12 + (Number(breakdownUntil.slice(5, 7)) - 1)
+    : null
+  const out: ParentRollup = { unalloc: [], estimate: [], child: [], confirmed: [] }
+  for (const w of weeks) {
+    const iso = isoKey(w)
+    const e = own?.get(iso)
+    out.unalloc.push(plannedOf(e))
+    out.estimate.push(numOf(e?.estimate_hours))
+    out.child.push(childByWeek.get(iso) ?? 0)
+    out.confirmed.push(until != null && periodIndexOf(w, closing) <= until)
+  }
+  return out
+}
+
+function rollupToMonths(r: ParentRollup, cols: MonthCol[]): ParentRollup {
+  const sum = (a: number[], idxs: number[]) => idxs.reduce((t, k) => t + (a[k] ?? 0), 0)
+  return {
+    unalloc: cols.map((c) => sum(r.unalloc, c.weekIdxs)),
+    estimate: cols.map((c) => sum(r.estimate, c.weekIdxs)),
+    child: cols.map((c) => sum(r.child, c.weekIdxs)),
+    confirmed: cols.map((c) => c.weekIdxs.some((k) => r.confirmed[k])),
+  }
+}
+
 function buildMonthCols(weeks: Date[], closing?: ClosingSettings): MonthCol[] {
   const cols: MonthCol[] = []
   let i = 0
@@ -542,6 +600,9 @@ export function useScheduleData({
       const effortByWeek = hasChildren
         ? aggregateChildEffort(childRows, effortByRow, effortByRow.get(row.id))
         : effortByRow.get(row.id) ?? new Map<string, Effort>()
+      const childPlanned = hasChildren
+        ? sumChildPlannedByWeek(childRows, effortByRow)
+        : undefined
 
       // Change points: a week whose planned hours differ from last week's
       // snapshot baseline (= changed since last week / 前週からの変更). Roll-up
@@ -650,9 +711,11 @@ export function useScheduleData({
         plannedPrev,
         actualPrev,
         progressRollup: hasChildren,
-        childPlannedByWeek: hasChildren
-          ? sumChildPlannedByWeek(childRows, effortByRow)
-          : undefined,
+        childPlannedByWeek: childPlanned,
+        rollup:
+          hasChildren && childPlanned
+            ? buildRollup(weeks, effortByRow.get(row.id), childPlanned, row.breakdown_until, closing)
+            : undefined,
         expectedPct,
         behind: false, // filled in the cross-row pass below
         statusDelayWeeks: null, // filled in the cross-row pass below
@@ -737,6 +800,7 @@ export function useScheduleData({
         rows: built.map((r) => ({
           ...r,
           gantt: aggregateRowToMonths(r.gantt, cols),
+          rollup: r.rollup ? rollupToMonths(r.rollup, cols) : undefined,
           startIdx: toMonth(r.startIdx),
           finishIdx: toMonth(r.finishIdx),
         })),

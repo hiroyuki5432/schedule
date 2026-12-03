@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMembers, useWeekStartWeekday } from '@/hooks/useSheets'
+import { useMembers, useOrg, useWeekStartWeekday } from '@/hooks/useSheets'
+import { splitByBusinessDays } from '@/lib/effortSplit'
+import { periodForDate } from '@/lib/period'
 import { useScheduleData } from '@/hooks/useScheduleData'
 import type { ViewMode } from '@/hooks/useScheduleData'
 import { useEffortMutation } from '@/hooks/useEffortMutation'
@@ -316,32 +318,57 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
     setAsOfOffset(0)
   }
 
+  const orgClosing = useOrg().data?.settings?.closing
+  const orgHolidays = orgClosing?.holidays
+
+  /** 親タスクの右クリックに出す「◯月まで内訳を確定」の候補（今月・来月。締め日の期間で）。 */
+  const breakdownChoices = useMemo(() => {
+    const p = periodForDate(fmtISO(new Date()), orgClosing ?? {})
+    const next = p.month === 12 ? { year: p.year + 1, month: 1 } : { year: p.year, month: p.month + 1 }
+    const iso = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}-01`
+    return [
+      { label: `今月（${p.month}月）`, until: iso(p.year, p.month) },
+      { label: `来月（${next.month}月）`, until: iso(next.year, next.month) },
+    ]
+  }, [orgClosing])
+
+  async function setBreakdown(row: Row, until: string | null) {
+    try {
+      await api.setBreakdown(String(row.id), until)
+      toast.show(
+        until
+          ? `${Number(until.slice(5, 7))}月までの内訳を確定しました（未割当を外し、子の合計にしました）`
+          : '内訳確定を取り消しました（見積の未割当を戻しました）',
+        'success',
+        3500,
+      )
+    } catch {
+      toast.show('内訳確定を保存できませんでした', 'error')
+    } finally {
+      void qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
+      void qc.invalidateQueries({ queryKey: ['effort', sheetId] })
+    }
+  }
   /** One grid edit → the actual per-week writes. In month view the entered total
-   *  is spread evenly over that month's weeks (remainder on the first week). */
+   *  is spread over that month's weeks by business days (営業日割り、端数は営業日の
+   *  一番多い週へ)。親の見積も子・普通の行の予定も同じ割り方。 */
   const expandEdit = useCallback(
     (edit: WeekEdit, value: number | null): BulkEffortEdit[] => {
       if (viewMode === 'month' && grid.monthWeeks) {
         const weeksOfMonth = grid.monthWeeks.get(edit.weekStart) ?? [edit.weekStart]
-        const n = weeksOfMonth.length || 1
-        const total = value ?? 0
-        const share = Math.round((total / n) * 100) / 100
+        const parts = splitByBusinessDays(value ?? 0, weeksOfMonth, orgHolidays)
         return weeksOfMonth.map((ws, i) => ({
           rowId: edit.rowId,
           weekStart: ws,
           field: edit.field,
-          value:
-            total === 0
-              ? null
-              : i === 0
-                ? Math.round((total - share * (n - 1)) * 100) / 100
-                : share,
+          value: parts[i] ? parts[i] : null,
         }))
       }
       return [
         { rowId: edit.rowId, weekStart: edit.weekStart, field: edit.field, value },
       ]
     },
-    [viewMode, grid.monthWeeks],
+    [viewMode, grid.monthWeeks, orgHolidays],
   )
 
   /** Write a cell without recording undo — shared by the editor and by replay. */
@@ -489,7 +516,12 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
   function saveWeek(edit: WeekEdit) {
     if (edit.value === edit.prev) return
     undo.push({ kind: 'effort', label: '工数の入力', edits: [edit] })
-    for (const item of expandEdit(edit, edit.value)) effortMut.mutate(item)
+    const items = expandEdit(edit, edit.value)
+    // 月表示（数週へ割る）と親の見積は1回の書き込みにまとめる — 週ごとに別々に
+    // 送ると、そのたびにサーバが親の未割当を計算し直し、途中の値が画面に出る。
+    const only = items.length === 1 ? items[0] : null
+    if (only && only.field !== 'estimate_hours') effortMut.mutate({ ...only, field: only.field })
+    else bulkEffortMut.mutate(items)
   }
 
   /** Range paste / range clear — one request for the whole block. */
@@ -947,10 +979,6 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             }}
           />
 
-          <Button size="sm" onClick={() => newRow()}>
-            <PlusIcon className="h-[15px] w-[15px]" />
-            新規行
-          </Button>
           <Avatar name={user?.name} seed={user?.id} size="sm" />
         </div>
       </div>
@@ -1043,6 +1071,8 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             onEditMilestones={setMilestoneRow}
             onOpenRecord={(r) => setRecordRowId(String(r.id))}
             onAddChild={addChild}
+            onSetBreakdown={setBreakdown}
+            breakdownChoices={breakdownChoices}
             onEditProgress={saveProgress}
             onEditDeps={setDepRow}
             onDeleteRow={(r) => void deleteRow(r)}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from '@/api/client'
@@ -193,6 +193,7 @@ export function SheetSettingsPage() {
             {sheet && (
               <SheetLevelSettings
                 sheetId={sheetId}
+                name={sheet.name}
                 columns={columns}
                 hasWeekGrid={sheet.has_week_grid}
                 isMaster={sheet.is_master}
@@ -635,6 +636,7 @@ function ColumnDetailEditor({
 
 function SheetLevelSettings({
   sheetId,
+  name,
   columns,
   hasWeekGrid,
   isMaster,
@@ -643,6 +645,7 @@ function SheetLevelSettings({
   settings,
 }: {
   sheetId: string
+  name: string
   columns: Column[]
   hasWeekGrid: boolean
   isMaster: boolean
@@ -653,6 +656,7 @@ function SheetLevelSettings({
   const qc = useQueryClient()
   const mutation = useMutation({
     mutationFn: (body: {
+      name?: string
       key_column_id?: string | null
       color_basis_column_id?: string | null
       has_week_grid?: boolean
@@ -690,6 +694,13 @@ function SheetLevelSettings({
       </CardHeader>
       <CardBody>
         <div className="flex flex-col gap-3">
+          {/* シート名（画面の見出し・サイドバー・シート選択に出る名前）。画面の見出しを
+              クリックしても直せる。 */}
+          <SheetNameField
+            name={name}
+            saving={mutation.isPending}
+            onSave={(next) => mutation.mutate({ name: next })}
+          />
           {/* 取り込みで形式を取り違えたシートを作り直さずに直せるように
               （要望: 取り込んだらスケジュール形式になってた）。週次工数のデータは
               消えないので、戻せば元通り表示される。 */}
@@ -1321,5 +1332,47 @@ function DangerZone({ sheetId, sheetName }: { sheetId: string; sheetName: string
         </div>
       </CardBody>
     </Card>
+  )
+}
+
+
+/** シート名の入力。Enter／フォーカスを外すと保存、Esc で元に戻す。 */
+function SheetNameField({
+  name,
+  saving,
+  onSave,
+}: {
+  name: string
+  saving: boolean
+  onSave: (next: string) => void
+}) {
+  const [val, setVal] = useState(name)
+  useEffect(() => setVal(name), [name])
+  const commit = () => {
+    const next = val.trim()
+    if (!next) {
+      setVal(name)
+      return
+    }
+    if (next !== name) onSave(next)
+  }
+  return (
+    <label className="text-[12px] text-[var(--ink2)]">
+      シート名
+      <Input
+        className="mt-1 w-full"
+        value={val}
+        disabled={saving}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+          if (e.key === 'Escape') setVal(name)
+        }}
+      />
+      <span className="mt-1 block text-[11px] text-[var(--ink3)]">
+        サイドバー・画面の見出し・シート選択に出る名前です。ID の付け方や行のデータは変わりません。
+      </span>
+    </label>
   )
 }

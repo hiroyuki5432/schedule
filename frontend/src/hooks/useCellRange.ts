@@ -5,7 +5,8 @@
 //
 // 操作（Excel と同じ）:
 //   ドラッグ … 範囲を選ぶ          Shift+クリック／Shift+矢印 … 範囲を広げる
-//   クリック … そのセルを編集（従来どおり）  矢印 … 選択を動かす
+//   クリック … そのセルを選ぶ（Excel と同じ。編集はしない）  矢印 … 選択を動かす
+//   ダブルクリック … 編集を始める
 //   Enter / F2 … 編集を始める      文字を打つ … 打った文字で編集を始める（文字・数値の列）
 //   Ctrl+C / Ctrl+V … コピー・貼り付け（Excel と相互に。1セルを広い範囲に貼ると全部に入る）
 //   Delete … まとめて空に          Ctrl+D … 先頭の行を下へコピー
@@ -121,6 +122,8 @@ export function useCellRange(o: CellRangeOptions) {
   fillRef.current = fill
   // ドラッグや Shift+クリックの直後に、セルの「クリックで編集」を開かせないための印。
   const suppressClickRef = useRef(false)
+  // openEditor がセルのボタンを押している最中（このクリックは止めない）。
+  const openingRef = useRef(false)
 
   const rowIndex = useMemo(() => {
     const m = new Map<string, number>()
@@ -162,7 +165,12 @@ export function useCellRange(o: CellRangeOptions) {
       cell?.querySelector('button')) as HTMLButtonElement | null
     if (!btn) return
     suppressClickRef.current = false
-    btn.click()
+    openingRef.current = true
+    try {
+      btn.click()
+    } finally {
+      openingRef.current = false
+    }
     if (seed == null) return
     // 開いた入力欄に、打った文字を入れる（Excel の「打ったら上書き」）。React の
     // 制御された input なので、値の setter を直接呼んでから input イベントを送る。
@@ -374,6 +382,18 @@ export function useCellRange(o: CellRangeOptions) {
       onClickCapture: (e: React.MouseEvent) => {
         if (suppressClickRef.current) {
           suppressClickRef.current = false
+          e.stopPropagation()
+          e.preventDefault()
+          return
+        }
+        // 1回のクリックは「選ぶだけ」（Excel と同じ）。編集の入口のボタンを押された
+        // ときだけ止める。2回目（ダブルクリック）・Enter／F2・文字入力で編集になる。
+        // セル内のほかのボタン（折りたたみなど）は止めない。
+        if (!optsRef.current.enabled || openingRef.current || e.detail >= 2) return
+        const cell = e.currentTarget as HTMLElement
+        const editorBtn = cell.querySelector('[data-cell-editor]') ?? cell.querySelector('button')
+        const hit = (e.target as HTMLElement).closest?.('button')
+        if (hit && hit === editorBtn) {
           e.stopPropagation()
           e.preventDefault()
         }

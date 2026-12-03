@@ -212,6 +212,10 @@ export const putEffort = (
 export const putEffortBulk = (items: EffortBulkItem[]) =>
   http.put<Effort[]>('/api/effort/bulk', { items })
 
+/** 親タスクの「◯月まで内訳確定」。until = 期間の月の1日（YYYY-MM-DD）、null で取り消し。 */
+export const setBreakdown = (rowId: string, until: string | null) =>
+  http.put<Row>(`/api/rows/${rowId}/breakdown`, { until })
+
 // ---- Cross-sheet search (Ctrl+K) ----
 export const searchRows = (q: string) =>
   http.get<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`)

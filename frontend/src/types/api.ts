@@ -191,6 +191,8 @@ export interface Row {
   progress_week: string | null
   /** Predecessor task ids (先行タスク). */
   depends_on: string[]
+  /** 親タスク: この月（期間の月の1日、YYYY-MM-DD）まで内訳確定。null = 未確定。 */
+  breakdown_until?: string | null
 }
 
 /** ゴミ箱の1件（1回の削除操作。子タスクを含む）。 */
@@ -225,6 +227,9 @@ export interface Effort {
   week_start: string // YYYY-MM-DD
   planned_hours: number | null
   actual_hours: number | null
+  /** 子を持つ親の「見積」（親に入れた数字）。親の planned_hours はここから
+   *  サーバが計算した未割当（backend/app/effort_rollup.py）。 */
+  estimate_hours?: number | null
   version?: number
 }
 
@@ -234,6 +239,7 @@ export interface EffortBulkItem {
   week_start: string
   planned_hours?: number | null
   actual_hours?: number | null
+  estimate_hours?: number | null
 }
 
 /** One result from the cross-sheet search (Ctrl+K). */

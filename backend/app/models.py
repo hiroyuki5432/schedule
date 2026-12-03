@@ -150,6 +150,10 @@ class Row(Base):
     # Predecessor task ids (先行タスク). The task should start only after these
     # finish; the front end flags 逆ザヤ (starting before a predecessor ends).
     depends_on: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # 親タスク: この月（の期間）まで「内訳確定」— その月までは未割当を 0 とし、
+    # 親の予定は子の合計だけになる。値は期間の月の1日。Null = 確定した月なし。
+    # 計算は app.effort_rollup。
+    breakdown_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -183,6 +187,9 @@ class EffortEntry(Base):
     week_start: Mapped[date] = mapped_column(Date, nullable=False)
     planned_hours: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
     actual_hours: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
+    # 子を持つ親タスクの「見積」（親に入れた数字）。子を持つ親の planned_hours は
+    # 利用者が入れる値ではなく、見積から計算した未割当（app.effort_rollup）。
+    estimate_hours: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

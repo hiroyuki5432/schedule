@@ -24,7 +24,7 @@ import { cn, normalizeDateForSort } from '@/lib/format'
 import { ID_COL_KEY, defaultColWidth, fitWidth, useColumnWidths } from '@/lib/colWidth'
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { toast } from '@/lib/toast'
-import { ExpandIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
+import { ExpandIcon, FilterIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
 import { ContextMenu } from '@/components/ui/ContextMenu'
 import { ColumnSettingsModal } from '@/components/settings/ColumnSettingsModal'
 import type { MenuAnchor, MenuItem } from '@/components/ui/ContextMenu'
@@ -372,7 +372,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
    *  末尾への追加（新規行ボタン）では、そこまでスクロールして、レコード詳細を開く
    *  （要望: 新規行のときは詳細画面で、ID・件名などをまとめて入れたい）。 */
   const addRow = useCallback(
-    (at?: { rowId: string; where: 'above' | 'below' }) => {
+    (at?: { rowId: string; where: 'above' | 'below' }, quick = false) => {
       api
         .createRow(sheetId, {
           data: {},
@@ -384,7 +384,8 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
           await qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
           if (!at) {
             setRevealId(String(r.id))
-            setModalRowId(String(r.id))
+            // 末尾の「新規行を追加」は続けて足す用なので、詳細は開かない。
+            if (!quick) setModalRowId(String(r.id))
           }
         })
         .catch((e) =>
@@ -791,10 +792,6 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                 固定列: {pinsCollapsed ? '最小' : '通常'}
               </button>
             )}
-            <Button size="sm" onClick={() => addRow()}>
-              <PlusIcon className="h-[15px] w-[15px]" />
-              新規行
-            </Button>
           </div>
         }
       />
@@ -820,7 +817,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
         ) : filteredRows.length === 0 ? (
           <EmptyState
             title={q ? '検索に一致するレコードがありません' : '絞り込みに一致するレコードがありません'}
-            body={`${rows.length} 件のうち、条件に合うものがありませんでした。検索語を変えるか、見出しの ⋮ から条件を緩めてください。`}
+            body={`${rows.length} 件のうち、条件に合うものがありませんでした。検索語を変えるか、見出しの漏斗マークから条件を緩めてください。`}
             actions={
               <Button
                 size="sm"
@@ -993,9 +990,9 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
         {/* 行は末尾に入るので、新規行のボタンを一覧のすぐ下（画面の下端）にも置く。 */}
         {!detailQ.isLoading && rows.length > 0 && (
           <div className="mt-2 flex items-center px-1">
-            <Button size="sm" variant="outline" onClick={() => addRow()}>
+            <Button size="sm" variant="outline" onClick={() => addRow(undefined, true)}>
               <PlusIcon className="h-[15px] w-[15px]" />
-              新規行
+              新規行を追加
             </Button>
           </div>
         )}
@@ -1322,13 +1319,16 @@ function AttrHeader({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        title={filter ? '絞り込み中（クリックで変更・解除）' : 'クリックで絞り込み'}
+        title={filter ? '絞り込み中（クリックで変更・解除）' : 'この列で絞り込む（フィルタ）'}
         className={cn(
-          'ml-auto flex-shrink-0 rounded px-0.5 text-[12px] leading-none hover:bg-[var(--line2)]',
-          filter ? 'text-[var(--green-d)]' : 'text-[var(--ink3)]',
+          'ml-auto flex h-[20px] w-[20px] flex-shrink-0 items-center justify-center rounded-full',
+          filter
+            ? 'bg-[var(--green)] text-white'
+            : 'text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]',
         )}
+        aria-label={filter ? '絞り込み中（変更・解除）' : 'この列で絞り込む'}
       >
-        {filter ? '⏷' : '⋮'}
+        <FilterIcon className="h-[12px] w-[12px]" />
       </button>
       {open && (
         <ColumnHeaderMenu

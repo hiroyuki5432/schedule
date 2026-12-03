@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import effort_rollup
 from app.db import get_db
 from app.models import Organization, Sheet, User
 from app.schemas import OrgOut, OrgSignup, OrgUpdate
@@ -108,7 +109,15 @@ def update_org(
     if payload.name is not None:
         org.name = payload.name
     if payload.settings is not None:
-        org.settings = {**(org.settings or {}), **payload.settings}
+        before = org.settings or {}
+        org.settings = {**before, **payload.settings}
+        # 月の切り方（締め日・休日）が変わると、親の未割当を載せる週も変わる。
+        if any(
+            k in payload.settings and payload.settings[k] != before.get(k)
+            for k in ("closing", "week_start_weekday")
+        ):
+            db.flush()
+            effort_rollup.recompute_all_in_org(db, org.id)
     db.commit()
     db.refresh(org)
     return org

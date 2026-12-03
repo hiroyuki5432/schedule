@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useOrg, useSheets } from '@/hooks/useSheets'
+import { usePersistentState } from '@/hooks/usePersistentState'
 import { cn, initial } from '@/lib/format'
 import { AddSheetDialog } from '@/components/AddSheetDialog'
 import { GlobalSearch, useGlobalSearchHotkey } from '@/components/GlobalSearch'
@@ -50,6 +51,8 @@ export function AppLayout() {
   const [showAdd, setShowAdd] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  // 画面の広い端末（md 以上）でメニューを隠す。ブラウザごとに覚える。
+  const [menuHidden, setMenuHidden] = usePersistentState('ui:menuHidden', false)
   const location = useLocation()
 
   // 他の人の変更を、開いている画面へ自動で反映する。
@@ -85,6 +88,7 @@ export function AppLayout() {
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-[226px] flex-shrink-0 flex-col bg-[var(--green)] px-3.5 py-[18px] text-[#CFE0D7] transition-transform duration-200',
           'md:static md:z-auto md:translate-x-0',
+          menuHidden && 'md:hidden',
           drawerOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -95,6 +99,14 @@ export function AppLayout() {
             <span className="hidden md:block">
               <NotificationBell variant="dark" align="left" />
             </span>
+            <button
+              onClick={() => setMenuHidden(true)}
+              title="メニューを隠す（隠したあとは左上の ☰ で出せます）"
+              aria-label="メニューを隠す"
+              className="hidden rounded-md p-1 text-[#9CB8AC] hover:bg-[var(--green-line)] hover:text-white md:block"
+            >
+              <MenuIcon className="h-[18px] w-[18px]" />
+            </button>
             <button
               onClick={() => setDrawerOpen(false)}
               className="rounded-md p-1 text-[#9CB8AC] hover:bg-[var(--green-line)] hover:text-white md:hidden"
@@ -196,7 +208,18 @@ export function AppLayout() {
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className={cn('relative flex min-w-0 flex-1 flex-col overflow-hidden', menuHidden && 'md:pl-9')}>
+        {/* メニューを隠しているときの「出す」ボタン（見出しに重ならないよう左に余白を足す） */}
+        {menuHidden && (
+          <button
+            onClick={() => setMenuHidden(false)}
+            title="メニューを出す"
+            aria-label="メニューを出す"
+            className="absolute left-1.5 top-1.5 z-30 hidden rounded-md border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink2)] shadow-sm hover:bg-[var(--line2)] md:block"
+          >
+            <MenuIcon className="h-[18px] w-[18px]" />
+          </button>
+        )}
         {/* Slim mobile top bar with hamburger */}
         <div className="flex items-center gap-2 border-b border-[var(--line)] bg-[var(--surface)] px-3 py-2 md:hidden">
           <button

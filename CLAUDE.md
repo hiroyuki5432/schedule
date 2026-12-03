@@ -121,6 +121,11 @@ ID列は取り込むと「シートの列」ではなく行のキー値になる
 - **行を消す入口はゴミ箱を通す**（`trash_service.trash_rows`）。行に結びつくテーブルを新しく足したら、`trash_service` の写し（payload）と戻し、`backup_service.TABLE_ORDER` の両方に入れる。入れないと「戻したのに一部だけ無い」になる。
 - **範囲の書き込みは「前の値つき」でまとめて1回**（`hooks/useCellRange` → `useCellEdits`）。1セルずつ API を呼ぶ形に戻すと、Ctrl+Z が1セルずつになり、途中で失敗したときに半分だけ入る。
 
+## 3c. 親子の工数を触るとき
+
+- **子を持つ親の `planned_hours` は利用者の入力ではなく、サーバが計算した未割当**（`backend/app/effort_rollup.py`）。親に入れた数字は `estimate_hours`（見積）。子の予定・親の見積・内訳確定・子の増減・締め日設定が変わる入口を足したら `effort_rollup.recompute_parents` を呼ぶ。子を足す入口は先に `before_first_child`。
+- **月の切り方はサーバ（`app/periods.py`）とフロント（`lib/period.ts`・`lib/holidays.ts`）の2か所にある。** 片方だけ直すと、月表示で入れた見積が別の週の集まりで計算され、黙って数字が合わなくなる。両方のテストに同じ表がある。
+
 ## 4. このコードベース全体で効く原則
 
 上の13件から抜き出したもの。Excel 取り込みに限らない。

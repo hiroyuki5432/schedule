@@ -26,8 +26,9 @@ def test_delete_then_restore_brings_everything_back(auth_client):
     a = make_row(auth_client, sid, {col: "A"})
     b = make_row(auth_client, sid, {col: "B"})
     c = make_row(auth_client, sid, {col: "C"})
-    kid = auth_client.post(f"/api/rows/{b['id']}/children", json={"data": {col: "B-1"}}).json()
+    # 親の予定は子を作る前に入れる（子を持つ親へは直接入れられない — effort_rollup）。
     auth_client.put(f"/api/rows/{b['id']}/effort/{WEEK}", json={"planned_hours": 8})
+    kid = auth_client.post(f"/api/rows/{b['id']}/children", json={"data": {col: "B-1"}}).json()
     auth_client.put(f"/api/rows/{kid['id']}/effort/{WEEK}", json={"planned_hours": 3})
     auth_client.put(
         f"/api/rows/{b['id']}/milestones",
