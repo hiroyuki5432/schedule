@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import io
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
@@ -35,7 +36,7 @@ from app.date_values import is_date_placeholder, normalize_date_text, parse_date
 from app.schemas import COMPUTED_COLUMN_TYPES
 from app.security import current_user
 from app.weeks import current_week_start, week_start_of
-from app import effort_rollup
+from app import effort_rollup, history_service
 from app.worklog_service import org_week_start_weekday
 
 router = APIRouter(prefix="/api/sheets", tags=["excel"])
@@ -878,6 +879,7 @@ def _import_rows(
             continue
 
         row = existing.get(key_value) if (match and key_value) else None
+        is_new_row = row is None
         if row is None:
             if not key_value:
                 key_value = _gen_key(db, sheet)
@@ -944,11 +946,33 @@ def _import_rows(
                 if d:
                     actual[ti] = d
         if predicted or actual:
+            # 既存行の◇が動いたら変更履歴に残す（画面からの◇編集と同じ記録。
+            # 新しく作った行は「作成」なので記録しない）。
+            before_ms = (
+                history_service.milestone_state(
+                    db.execute(
+                        select(RowMilestone).where(RowMilestone.row_id == row.id)
+                    ).scalars()
+                )
+                if not is_new_row
+                else None
+            )
             db.execute(delete(RowMilestone).where(RowMilestone.row_id == row.id))
             db.flush()
             start_iso = data.get(start_col_id) if start_col_id else None
-            for kw in _reconstruct_milestones(template_items, predicted, actual, start_iso):
+            rebuilt = _reconstruct_milestones(template_items, predicted, actual, start_iso)
+            for kw in rebuilt:
                 db.add(RowMilestone(row_id=row.id, **kw))
+            if before_ms is not None:
+                history_service.record_milestones(
+                    db,
+                    user=user,
+                    row=row,
+                    before=before_ms,
+                    after=history_service.milestone_state(
+                        SimpleNamespace(**kw) for kw in rebuilt
+                    ),
+                )
 
         # Weekly effort upsert.
         for idx, wk in week_at.items():

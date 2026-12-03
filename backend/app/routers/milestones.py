@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import history_service
 from app.db import get_db
 from app.deps import get_row_for_user, get_sheet_for_user
 from app.models import Row, RowMilestone, User
@@ -52,11 +53,12 @@ def replace_milestones(
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> list[RowMilestone]:
-    get_row_for_user(db, row_id, user)
+    row = get_row_for_user(db, row_id, user)
     # Full replace.
-    existing = db.execute(
-        select(RowMilestone).where(RowMilestone.row_id == row_id)
-    ).scalars()
+    existing = list(
+        db.execute(select(RowMilestone).where(RowMilestone.row_id == row_id)).scalars()
+    )
+    before = history_service.milestone_state(existing)
     for m in existing:
         db.delete(m)
     db.flush()
@@ -75,6 +77,13 @@ def replace_milestones(
         )
         db.add(m)
         created.append(m)
+    history_service.record_milestones(
+        db,
+        user=user,
+        row=row,
+        before=before,
+        after=history_service.milestone_state(created),
+    )
     db.commit()
     for m in created:
         db.refresh(m)

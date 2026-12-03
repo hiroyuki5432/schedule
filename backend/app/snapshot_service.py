@@ -13,8 +13,20 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Column, EffortEntry, Organization, Row, Sheet, SheetSnapshot
+from app.models import Column, EffortEntry, Organization, Row, RowMilestone, Sheet, SheetSnapshot
 from app.weeks import current_week_start
+
+# Version of the snapshot ``state`` layout. Bump when a field is added, so readers
+# can tell "this snapshot predates the field" from "the field was empty" — e.g. an
+# old snapshot without ``milestones`` must read as 不明, never as「◇なし」.
+#   1 (key absent): columns + rows{data, progress, effort(planned/actual)}
+#   2: + estimate_hours per effort entry, parent_row_id / depends_on /
+#      breakdown_until / milestones per row (計画通り度の指標の元データ)
+STATE_VERSION = 2
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
 
 
 def _serialize_state(db: Session, sheet: Sheet) -> dict[str, Any]:
@@ -36,6 +48,28 @@ def _serialize_state(db: Session, sheet: Sheet) -> dict[str, Any]:
                     "week_start": e.week_start.isoformat(),
                     "planned_hours": float(e.planned_hours) if e.planned_hours is not None else None,
                     "actual_hours": float(e.actual_hours) if e.actual_hours is not None else None,
+                    "estimate_hours": (
+                        float(e.estimate_hours) if e.estimate_hours is not None else None
+                    ),
+                }
+            )
+
+    ms_by_row: dict[int, list[dict[str, Any]]] = {rid: [] for rid in row_ids}
+    if row_ids:
+        milestones = db.execute(
+            select(RowMilestone)
+            .where(RowMilestone.row_id.in_(row_ids))
+            .order_by(RowMilestone.row_id, RowMilestone.order, RowMilestone.boundary_date)
+        ).scalars()
+        for m in milestones:
+            ms_by_row.setdefault(m.row_id, []).append(
+                {
+                    "name": m.name,
+                    "kind": m.kind,
+                    "order": m.order,
+                    "boundary_date": _iso(m.boundary_date),
+                    "actual_date": _iso(m.actual_date),
+                    "done": bool(m.done),
                 }
             )
 
@@ -50,9 +84,14 @@ def _serialize_state(db: Session, sheet: Sheet) -> dict[str, Any]:
             "progress": r.progress,
             "progress_week": r.progress_week.isoformat() if r.progress_week else None,
             "effort": effort_by_row.get(r.id, []),
+            "parent_row_id": r.parent_row_id,
+            "depends_on": [str(x) for x in (r.depends_on or [])],
+            "breakdown_until": _iso(r.breakdown_until),
+            "milestones": ms_by_row.get(r.id, []),
         }
 
     return {
+        "state_version": STATE_VERSION,
         "columns": [
             {"id": c.id, "name": c.name, "type": c.type, "order": c.order} for c in columns
         ],

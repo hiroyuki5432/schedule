@@ -189,3 +189,95 @@ def _hours_text(v: float | None) -> str:
         return ""
     f = float(v)
     return f"{int(f)}h" if f == int(f) else f"{round(f, 2)}h"
+
+
+# ---- マイルストン（◇・フェーズ境界）の変更 ------------------------------------
+# PUT /rows/{id}/milestones も Excel 取り込みも「全部消して作り直す」ので、◇の id は
+# 毎回変わる。前後の突き合わせは id ではなく (種類, 名前, 同名の何番目か) で行う。
+# 日付が動いたこと（後ろ倒し）を、計画通り度の指標が後から数えられるように残す。
+
+MS_KIND_LABEL = {"milestone": "◇", "phase": "フェーズ"}
+
+
+def milestone_state(items: Iterable[Any]) -> list[dict[str, Any]]:
+    """ORM の RowMilestone（または同じ属性を持つもの）を比較用の dict にする。"""
+    out = []
+    for m in items:
+        out.append(
+            {
+                "kind": getattr(m, "kind", None) or "phase",
+                "name": (getattr(m, "name", None) or "").strip(),
+                "order": getattr(m, "order", None) or 0,
+                "boundary_date": getattr(m, "boundary_date", None),
+                "actual_date": getattr(m, "actual_date", None),
+                "done": bool(getattr(m, "done", False)),
+            }
+        )
+    return out
+
+
+def _keyed(items: list[dict[str, Any]]) -> dict[tuple[str, str, int], dict[str, Any]]:
+    ordered = sorted(
+        items,
+        key=lambda m: (m["order"], m["boundary_date"] or date.max),
+    )
+    seen: dict[tuple[str, str], int] = {}
+    out: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for m in ordered:
+        base = (m["kind"], m["name"])
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        out[(m["kind"], m["name"], n)] = m
+    return out
+
+
+def _ms_label(key: tuple[str, str, int], what: str) -> str:
+    kind, name, n = key
+    shown = name or "(名前なし)"
+    if n:
+        shown += f"({n + 1})"
+    return f"{MS_KIND_LABEL.get(kind, kind)} {shown} {what}"
+
+
+def _d(v: date | None) -> str:
+    return v.isoformat() if v else ""
+
+
+def record_milestones(
+    db: Session,
+    *,
+    user: User,
+    row: Row,
+    before: list[dict[str, Any]],
+    after: list[dict[str, Any]],
+) -> None:
+    """◇・フェーズ境界の追加／削除／予定日・実績日・達成の変化を記録する。commit しない。"""
+    old = _keyed(before)
+    new = _keyed(after)
+    changes: list[tuple[str, str | None, str | None]] = []
+    for key in sorted(set(old) | set(new), key=lambda k: (k[0], k[1], k[2])):
+        o, n = old.get(key), new.get(key)
+        if o is None and n is not None:
+            changes.append((_ms_label(key, "追加"), "", _d(n["boundary_date"])))
+            continue
+        if n is None and o is not None:
+            changes.append((_ms_label(key, "削除"), _d(o["boundary_date"]), ""))
+            continue
+        assert o is not None and n is not None
+        if o["boundary_date"] != n["boundary_date"]:
+            changes.append(
+                (_ms_label(key, "予定日"), _d(o["boundary_date"]), _d(n["boundary_date"]))
+            )
+        if o["actual_date"] != n["actual_date"]:
+            changes.append(
+                (_ms_label(key, "実績日"), _d(o["actual_date"]), _d(n["actual_date"]))
+            )
+        if o["done"] != n["done"]:
+            changes.append(
+                (
+                    _ms_label(key, "達成"),
+                    "はい" if o["done"] else "いいえ",
+                    "はい" if n["done"] else "いいえ",
+                )
+            )
+    record(db, user=user, row=row, kind="update", changes=changes)
