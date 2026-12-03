@@ -66,6 +66,12 @@ export interface CellRangeOptions {
   scrollToRow?: (rowIndex: number) => void
   /** 範囲を選び始めたとき（スケジュールでは週セルの選択を外すのに使う）。 */
   onActivate?: () => void
+  /** セルを画面に入れる処理を差し替える（固定列の裏に隠れる位置までは「見えている」
+   *  扱いにしない）。無ければ scrollIntoView。 */
+  revealCell?: (cell: HTMLElement) => void
+  /** 矢印キーで端を越えようとしたとき（右端でさらに右へ、など）。true を返すと
+   *  この hook は何もしない（スケジュールでは週セルへ移る）。 */
+  onEdge?: (dir: 'left' | 'right', from: CellAddr, extend: boolean) => boolean
 }
 
 const cellAttr = (rowId: string, colKey: string) => `${rowId}|${colKey}`
@@ -177,7 +183,9 @@ export function useCellRange(o: CellRangeOptions) {
     requestAnimationFrame(() => {
       const root = o2.containerRef.current
       const cell = root?.querySelector(`[data-cell="${CSS.escape(cellAttr(addr.rowId, addr.colKey))}"]`)
-      ;(cell as HTMLElement | null)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (!cell) return
+      if (o2.revealCell) o2.revealCell(cell as HTMLElement)
+      else (cell as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })
     })
   }, [rowIndex])
 
@@ -400,6 +408,13 @@ export function useCellRange(o: CellRangeOptions) {
       const ri = rowIndex.get(s.focus.rowId)
       const ci = colIndex.get(s.focus.colKey)
       if (ri == null || ci == null) return
+      // 端でさらに左右へ: 呼び出し側（スケジュールの週セルなど）に任せる。
+      if (dc !== 0 && (ci + dc < 0 || ci + dc >= o2.colKeys.length)) {
+        if (o2.onEdge?.(dc > 0 ? 'right' : 'left', s.focus, extend)) {
+          setSel(null) // 選択は呼び出し側（週セル）へ移った
+          return
+        }
+      }
       const nr = Math.max(0, Math.min(o2.rowIds.length - 1, ri + dr))
       const nc = Math.max(0, Math.min(o2.colKeys.length - 1, ci + dc))
       const focus = { rowId: o2.rowIds[nr], colKey: o2.colKeys[nc] }
@@ -654,6 +669,7 @@ export function useCellRange(o: CellRangeOptions) {
     onCopy,
     onPaste,
     enterNext,
+    scrollCellIntoView,
     filling: fill != null,
   }
 }

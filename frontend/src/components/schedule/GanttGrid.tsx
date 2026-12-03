@@ -40,6 +40,7 @@ import type { CellNote, CellValue, Column, Member, Row } from '@/types/api'
 
 const ROW_H = 38
 const FOOT_H = 34 // sticky 週計 (per-week totals) footer
+const ADD_H = 34 // 一覧の末尾に常にある「＋ 新規行」の行
 const YEAR_H = 18 // year band above the month numbers
 const MONTH_H = 28 // month-number band
 const HEAD_H = YEAR_H + MONTH_H
@@ -247,6 +248,10 @@ interface Props {
   focusRowId?: string | null
   /** Changes on each notification click so re-clicking the same task re-flashes. */
   focusNonce?: number
+  /** 新規行の追加直後など、「この行までスクロールして」の1回きりの指示。
+   *  focusRowId と違い、色は付けず、同じ nonce では二度動かない（その後の再描画で
+   *  編集中の画面を引き戻さない）。 */
+  reveal?: { id: string; nonce: number } | null
   /** Excel-style header filters: current per-column selections + option metadata
    *  (built from the UNFILTERED rows) + a change handler. Keyed by column id. */
   colFilters: Record<string, ColFilter>
@@ -281,6 +286,8 @@ interface Props {
   onInsertRow?: (row: Row, where: 'above' | 'below') => void
   /** 属性セルの範囲の書き込み（貼り付け・消去・フィル）。 */
   onAttrEdits?: (edits: CellEdit[], label: string) => void
+  /** 末尾の「＋ 新規行」。押すと空の行を末尾に足す。 */
+  onAddRow?: () => void
 }
 
 interface EditingCell {
@@ -308,6 +315,7 @@ export function GanttGrid({
   scrollStorageKey,
   focusRowId,
   focusNonce,
+  reveal,
   colFilters,
   filterOptions,
   onColFilterChange,
@@ -328,6 +336,7 @@ export function GanttGrid({
   onDeleteNote,
   onInsertRow,
   onAttrEdits,
+  onAddRow,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const didScrollRef = useRef(false)
@@ -405,6 +414,9 @@ export function GanttGrid({
   // content-fit width above.
   const { colW, startResize, resetWidth } = useColumnWidths()
   const cw = (c: Column) => colW[c.id] ?? colWidths.get(c.id) ?? defaultColWidth(c)
+
+  // 子タスクを持つ行が1つも無いシートでは、折りたたみ矢印の分の余白を取らない。
+  const anyTree = useMemo(() => rows.some((r) => r.parentRowId != null), [rows])
 
   // Tree display order: top-level tasks (client-sortable) each followed by their
   // subtasks (子タスク, key_value asc) when expanded. Subtasks always stay grouped
@@ -664,6 +676,29 @@ export function GanttGrid({
       setSel(null)
       setEditing(null)
     },
+    // 固定列（ID〜）は横スクロールしても左に張り付いている。スクロールする側のセルを
+    // 画面に入れるときは、その裏に隠れない位置まで動かす（以前は scrollIntoView が
+    // 「見えている」と判断して、開始日・完了日が固定列の裏のまま選択だけ進んでいた）。
+    revealCell: (cell) => {
+      const sc = scrollRef.current
+      if (!sc) return
+      cell.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (cell.closest('[data-pinned-attrs]')) return // 固定側は常に見えている
+      const box = sc.getBoundingClientRect()
+      const r = cell.getBoundingClientRect()
+      const left = box.left + pinnedW
+      if (r.left < left) sc.scrollLeft -= left - r.left + 8
+      else if (r.right > box.right) sc.scrollLeft += r.right - box.right + 8
+    },
+    // 属性列の右端でさらに →: 週セルへ（予定計・実績計などの集計列は飛ばす）。
+    onEdge: (dir, from, extend) => {
+      if (dir !== 'right' || extend) return false
+      const wi = Math.max(0, Math.min(weeks.length - 1, lineIndex >= 0 ? lineIndex : 0))
+      const ref: CellRef = { rowId: from.rowId, wi }
+      setSel({ anchor: ref, focus: ref })
+      ensureWeekVisible(wi)
+      return true
+    },
   })
 
   const selRect: SelRect | null = useMemo(() => {
@@ -767,6 +802,15 @@ export function GanttGrid({
       if (idx == null) return
       const dr = dir === 'down' ? 1 : dir === 'up' ? -1 : 0
       const dw = dir === 'right' ? 1 : dir === 'left' ? -1 : 0
+      // 週の左端でさらに ←: 属性列（開始日・完了日…）の右端のセルへ戻る。
+      if (dir === 'left' && !extend && sel.focus.wi === 0) {
+        const lastKey = attrColKeys[attrColKeys.length - 1]
+        const addr = { rowId: String(sel.focus.rowId), colKey: lastKey }
+        setSel(null)
+        range.setSel({ anchor: addr, focus: addr })
+        range.scrollCellIntoView(addr)
+        return
+      }
       const r = Math.max(0, Math.min(displayRows.length - 1, idx + dr))
       const w = Math.max(0, Math.min(weeks.length - 1, sel.focus.wi + dw))
       const focus: CellRef = { rowId: String(displayRows[r].row.id), wi: w }
@@ -774,7 +818,7 @@ export function GanttGrid({
       ensureWeekVisible(w)
       rowVirt.scrollToIndex(r)
     },
-    [sel, rowIndexById, displayRows, weeks.length, ensureWeekVisible, rowVirt],
+    [sel, rowIndexById, displayRows, weeks.length, ensureWeekVisible, rowVirt, attrColKeys, range],
   )
 
   // Spreadsheet-style cell navigation: from the currently-edited week cell, move
@@ -873,20 +917,27 @@ export function GanttGrid({
       // Excel の TSV（"…" で囲まれたセルを含む）として読む。
       const matrix = parseTsv(text)
 
+      // 1つの値を、選んだ範囲の全部に貼る（Excel と同じ。以前は左上の1セルだけだった）。
+      const single = matrix.length === 1 && matrix[0].length === 1
+      const spanRows = single ? selRect.r1 - selRect.r0 + 1 : matrix.length
+      const spanCols = single
+        ? selRect.w1 - selRect.w0 + 1
+        : Math.max(...matrix.map((row) => row.length))
+
       const cells: Array<{ m: ScheduleRowModel; wi: number; value: number | null }> = []
       let skipped = 0
-      for (let dr = 0; dr < matrix.length; dr++) {
+      for (let dr = 0; dr < spanRows; dr++) {
         const r = selRect.r0 + dr
         if (r >= displayRows.length) break
         const m = displayRows[r]
-        for (let dc = 0; dc < matrix[dr].length; dc++) {
+        for (let dc = 0; dc < (single ? spanCols : matrix[dr].length); dc++) {
           const w = selRect.w0 + dc
           if (w >= weeks.length) break
           if (!isCellEditable(m, w)) {
             skipped++
             continue
           }
-          const raw = matrix[dr][dc].trim()
+          const raw = (single ? matrix[0][0] : matrix[dr][dc]).trim()
           if (raw === '') {
             cells.push({ m, wi: w, value: null })
             continue
@@ -906,9 +957,8 @@ export function GanttGrid({
       }
       onBulkSaveWeeks(edits)
       // Grow the selection to cover what was actually pasted.
-      const lastRow = Math.min(displayRows.length - 1, selRect.r0 + matrix.length - 1)
-      const widest = Math.max(...matrix.map((row) => row.length))
-      const lastWeek = Math.min(weeks.length - 1, selRect.w0 + widest - 1)
+      const lastRow = Math.min(displayRows.length - 1, selRect.r0 + spanRows - 1)
+      const lastWeek = Math.min(weeks.length - 1, selRect.w0 + spanCols - 1)
       setSel({
         anchor: { rowId: String(displayRows[selRect.r0].row.id), wi: selRect.w0 },
         focus: { rowId: String(displayRows[lastRow].row.id), wi: lastWeek },
@@ -939,6 +989,38 @@ export function GanttGrid({
       if (editing) return
       // Let the page-level Ctrl+Z / Ctrl+Y and the browser's own copy/paste
       // shortcuts through — those arrive as copy/paste events instead.
+      if ((e.ctrlKey || e.metaKey) && selRect && editable) {
+        // Ctrl+D = 範囲の先頭行を下へ、Ctrl+R = 範囲の左端の週を右へコピー（Excel と同じ）。
+        const k = e.key.toLowerCase()
+        if (k === 'd' || k === 'r') {
+          e.preventDefault()
+          const down = k === 'd'
+          const cells: Array<{ m: ScheduleRowModel; wi: number; value: number | null }> = []
+          for (let r = selRect.r0; r <= selRect.r1; r++) {
+            for (let w = selRect.w0; w <= selRect.w1; w++) {
+              if (down ? r === selRect.r0 : w === selRect.w0) continue
+              const m = displayRows[r]
+              if (!isCellEditable(m, w)) continue
+              const src = down
+                ? shownValue(displayRows[selRect.r0], w)
+                : shownValue(m, selRect.w0)
+              cells.push({ m, wi: w, value: src })
+            }
+          }
+          const edits = buildEdits(cells)
+          if (edits.length === 0) {
+            toast.show(
+              down ? '2行以上を選ぶと、先頭の行を下へコピーできます' : '2週以上を選ぶと、左端の週を右へコピーできます',
+              'info',
+              2500,
+            )
+            return
+          }
+          onBulkSaveWeeks(edits)
+          toast.show(`${edits.length}セルにコピーしました（Ctrl+Z で元に戻せます）`, 'info', 3000)
+          return
+        }
+      }
       if (e.ctrlKey || e.metaKey) return
       if (!sel) return
       switch (e.key) {
@@ -996,6 +1078,11 @@ export function GanttGrid({
       displayRows,
       isCellEditable,
       clearSelection,
+      selRect,
+      editable,
+      shownValue,
+      buildEdits,
+      onBulkSaveWeeks,
     ],
   )
 
@@ -1208,6 +1295,18 @@ export function GanttGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRowId, focusNonce, displayRows, collapsed, rows])
 
+  // 新規行の追加直後: その行までスクロールする（行は末尾に入るので、画面の外に
+  // なりがち）。displayRows に現れるまで待ち、nonce ごとに1回だけ動く。
+  const revealedNonce = useRef<number | null>(null)
+  useEffect(() => {
+    if (!reveal || revealedNonce.current === reveal.nonce) return
+    const idx = displayRows.findIndex((m) => String(m.row.id) === String(reveal.id))
+    if (idx < 0) return
+    revealedNonce.current = reveal.nonce
+    rowVirt.scrollToIndex(idx, { align: 'center' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, displayRows])
+
   const lineColor = live ? 'var(--today)' : 'var(--asof)'
   // Caption shares the line's color so the marker and label read as one unit.
   const capColor = lineColor
@@ -1270,7 +1369,7 @@ export function GanttGrid({
         }}
         className="h-full overflow-auto outline-none"
       >
-        <div className="relative" style={{ width: totalW, height: HEAD_H + totalH + FOOT_H }}>
+        <div className="relative" style={{ width: totalW, height: HEAD_H + totalH + (onAddRow && editable ? ADD_H : 0) + FOOT_H }}>
           {/* ---- Header (sticky top) ---- */}
           <div
             className="sticky top-0 z-30 flex bg-[#F4F1E8]"
@@ -1382,18 +1481,23 @@ export function GanttGrid({
             const odd = vRow.index % 2 === 1
             // Notification-focused task: tint the whole row + a green left accent.
             const isFocus = highlightId != null && String(model.row.id) === highlightId
+            const isChild = model.depth === 1
+            // 親タスク（子を持つ行）は地色を少し濃く、子タスクは通常の色のまま
+            // 字下げ＋「└」で見分ける。
+            const isParent = !isChild && model.hasChildren
             const rowBg = isFocus
               ? 'bg-[#FCEFD0]'
-              : odd
-                ? 'bg-[#FCFBF7]'
-                : 'bg-[var(--surface)]'
-            const isChild = model.depth === 1
+              : isParent
+                ? 'bg-[#F1EEE2]'
+                : odd
+                  ? 'bg-[#FCFBF7]'
+                  : 'bg-[var(--surface)]'
             return (
               <div
                 key={model.row.id}
                 className={cn(
                   'group/row absolute left-0 flex border-b border-[var(--line2)] transition-colors duration-300',
-                  isFocus ? 'bg-[#FCEFD0]' : odd && 'bg-[#FCFBF7]',
+                  isFocus ? 'bg-[#FCEFD0]' : isParent ? 'bg-[#F1EEE2]' : odd && 'bg-[#FCFBF7]',
                 )}
                 style={{ top: HEAD_H + vRow.start, height: ROW_H, width: totalW }}
                 onContextMenu={(e) => {
@@ -1414,6 +1518,7 @@ export function GanttGrid({
               >
                 {/* pinned: ID + title */}
                 <div
+                  data-pinned-attrs
                   className={cn(
                     'sticky left-0 z-20 flex flex-shrink-0 items-center border-r border-[var(--line)] transition-colors duration-300',
                     rowBg,
@@ -1427,13 +1532,31 @@ export function GanttGrid({
                   <div
                     {...range.cellProps(String(model.row.id), ID_CELL)}
                     {...noteHoverProps(notes?.get(noteKey(model.row.id, ID_CELL)))}
-                    className="relative flex h-full items-center gap-0.5 overflow-hidden px-2 text-[12.5px] font-semibold"
+                    className={cn(
+                      'relative flex h-full items-center gap-0.5 overflow-hidden px-2 text-[12.5px]',
+                      isChild ? 'font-normal text-[var(--ink2)]' : 'font-semibold',
+                    )}
                     style={{
                       width: idW,
-                      paddingLeft: isChild ? 16 : undefined,
+                      paddingLeft: isChild ? 14 : undefined,
                       ...selectionStyle(range.cellState(vRow.index, 0)),
                     }}
                   >
+                    {/* 子タスク: 親の下にぶら下がる印（└）と、左端の細い縦線 */}
+                    {isChild && (
+                      <>
+                        <span
+                          aria-hidden
+                          className="absolute bottom-0 left-[9px] top-0 w-px bg-[var(--line)]"
+                        />
+                        <span
+                          aria-hidden
+                          className="flex-shrink-0 pl-2 text-[11px] leading-none text-[var(--ink3)]"
+                        >
+                          └
+                        </span>
+                      </>
+                    )}
                     {notes?.get(noteKey(model.row.id, ID_CELL)) && <NoteMark />}
                     {range.cellState(vRow.index, 0)?.handle && (
                       <FillHandle props={range.fillHandleProps} />
@@ -1452,27 +1575,9 @@ export function GanttGrid({
                       >
                         {collapsed.has(String(model.row.id)) ? '▶' : '▼'}
                       </button>
-                    ) : (
+                    ) : anyTree && !isChild ? (
                       <span className="w-4 flex-shrink-0" />
-                    )}
-                    <button
-                      type="button"
-                      title="このタスクを開く（全項目の編集・変更履歴）"
-                      aria-label="このタスクを開く"
-                      onClick={() => onOpenRecord(model.row)}
-                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--line)] hover:bg-[var(--line2)] hover:text-[var(--ink)] group-hover/row:text-[var(--ink3)]"
-                    >
-                      <ExpandIcon className="h-[12px] w-[12px]" />
-                    </button>
-                    <button
-                      type="button"
-                      title="フェーズ（マイルストン）を編集"
-                      aria-label="フェーズ（マイルストン）を編集"
-                      onClick={() => onEditMilestones(model.row)}
-                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
-                    >
-                      <DiamondIcon className="h-[12px] w-[12px]" />
-                    </button>
+                    ) : null}
                     <EditableKey
                       value={model.keyValue}
                       editable={editable}
@@ -1490,6 +1595,9 @@ export function GanttGrid({
                       const depCount = model.row.depends_on?.length ?? 0
                       const viol = model.depViolations.length > 0
                       const show = depCount > 0 || viol
+                      // 先行タスクがあるとき（件数・逆ザヤの警告）だけ、常時見せるので
+                      // 幅を取る。無いときの「設定」ボタンは下のホバー用の重ねに回す。
+                      if (!show) return null
                       return (
                         <button
                           type="button"
@@ -1499,17 +1607,13 @@ export function GanttGrid({
                               ? `逆ザヤ: ${model.depViolations
                                   .map((v) => `${v.predKey} の完了前に開始（${v.weeks}週）`)
                                   .join(' / ')}`
-                              : depCount > 0
-                                ? `先行タスク ${depCount}件（クリックで編集）`
-                                : '先行タスク（依存）を設定'
+                              : `先行タスク ${depCount}件（クリックで編集）`
                           }
                           className={cn(
                             'flex h-5 flex-shrink-0 items-center gap-0.5 rounded px-1 text-[10px]',
                             viol
                               ? 'bg-[#FAE6E0] font-semibold text-[#A8442B]'
-                              : show
-                                ? 'text-[var(--ink3)] hover:bg-[var(--line2)]'
-                                : 'text-[var(--ink3)] opacity-0 hover:bg-[var(--line2)] group-hover/row:opacity-100',
+                              : 'text-[var(--ink3)] hover:bg-[var(--line2)]',
                           )}
                         >
                           {viol ? (
@@ -1523,26 +1627,59 @@ export function GanttGrid({
                         </button>
                       )
                     })()}
-                    {editable && !isChild && (
+                    {/* 行にマウスを載せたときだけ出る操作（先行タスク・子タスク・削除）。
+                        以前は透明にしただけで幅を確保していたため、ID の文字が
+                        「E2…」まで削られていた。重ねて出すので ID の幅を使わない。 */}
+                    <div className="absolute right-0.5 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
                       <button
                         type="button"
-                        title="子タスク（サブタスク）を追加"
-                        onClick={() => onAddChild(model.row)}
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] opacity-0 transition-opacity hover:bg-[var(--line2)] hover:text-[var(--green-d)] group-hover/row:opacity-100"
+                        title="このタスクを開く（全項目の編集・変更履歴）"
+                        aria-label="このタスクを開く"
+                        onClick={() => onOpenRecord(model.row)}
+                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]"
                       >
-                        <PlusIcon className="h-[12px] w-[12px]" />
+                        <ExpandIcon className="h-[12px] w-[12px]" />
                       </button>
-                    )}
-                    {editable && (
                       <button
                         type="button"
-                        title="行を削除"
-                        onClick={() => onDeleteRow(model.row)}
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] opacity-0 transition-opacity hover:bg-[#FAE6E0] hover:text-[#A8442B] group-hover/row:opacity-100"
+                        title="フェーズ（マイルストン）を編集"
+                        aria-label="フェーズ（マイルストン）を編集"
+                        onClick={() => onEditMilestones(model.row)}
+                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
                       >
-                        <TrashIcon className="h-[12px] w-[12px]" />
+                        <DiamondIcon className="h-[12px] w-[12px]" />
                       </button>
-                    )}
+                      {(model.row.depends_on?.length ?? 0) === 0 && model.depViolations.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onEditDeps(model.row)}
+                          title="先行タスク（依存）を設定"
+                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)]"
+                        >
+                          <LinkGlyph />
+                        </button>
+                      )}
+                      {editable && !isChild && (
+                        <button
+                          type="button"
+                          title="子タスク（サブタスク）を追加"
+                          onClick={() => onAddChild(model.row)}
+                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
+                        >
+                          <PlusIcon className="h-[12px] w-[12px]" />
+                        </button>
+                      )}
+                      {editable && (
+                        <button
+                          type="button"
+                          title="行を削除"
+                          onClick={() => onDeleteRow(model.row)}
+                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[#FAE6E0] hover:text-[#A8442B]"
+                        >
+                          <TrashIcon className="h-[12px] w-[12px]" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {pinnedCols.map((c, i) => {
                     const ci = i + 1
@@ -1866,7 +2003,27 @@ export function GanttGrid({
 
           {/* in-flow spacer so the sticky footer's natural position is the
               bottom (the body rows above are absolutely positioned). */}
-          <div aria-hidden style={{ height: totalH }} />
+          <div aria-hidden style={{ height: totalH + (onAddRow && editable ? ADD_H : 0) }} />
+
+          {/* ---- 末尾の「＋ 新規行」: 行の一番下に常にある。押しても位置が動かない
+              よう、ボタンは左に固定（横スクロールしても見える）。 ---- */}
+          {onAddRow && editable && (
+            <div
+              className="absolute left-0 border-b border-[var(--line2)]"
+              style={{ top: HEAD_H + totalH, height: ADD_H, width: totalW }}
+            >
+              <button
+                type="button"
+                onClick={onAddRow}
+                title="行を末尾に追加（続けて何行でも追加できます）"
+                className="sticky left-0 z-20 flex h-full items-center gap-1.5 border-r border-[var(--line)] bg-[var(--surface)] px-3 text-[12px] text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
+                style={{ width: pinnedW }}
+              >
+                <PlusIcon className="h-[13px] w-[13px]" />
+                新規行を追加
+              </button>
+            </div>
+          )}
 
           {/* ---- 週計 footer (sticky bottom): per-week + grand totals over the
               rows currently shown (filter-aware) ---- */}

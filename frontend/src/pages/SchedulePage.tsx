@@ -594,17 +594,25 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
     [grid.rows],
   )
 
-  function newRow() {
+  // 追加した行までスクロールさせる指示（GanttGrid の reveal）。
+  const [reveal, setReveal] = useState<{ id: string; nonce: number } | null>(null)
+
+  /** 新規行を末尾に追加し、そこまでスクロールして、レコード詳細を開く
+   *  （要望: 新規行のときは詳細画面で、ID・件名などをまとめて入れたい）。 */
+  function newRow(quick = false) {
     api
       .createRow(sheetId, { data: {} })
-      .then((r) => {
+      .then(async (r) => {
         // Exempt it from the active filters so it does not disappear on creation.
         setNewRowIds((prev) => [...prev, String(r.id)])
-        return qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
+        await qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
+        setReveal({ id: String(r.id), nonce: Date.now() })
+        // 末尾の「＋ 新規行」は続けて何行も足す用なので詳細は開かない。
+        if (!quick) setRecordRowId(String(r.id))
       })
-      .catch(() => {
-        /* surfaced via grid reload; TODO: toast on failure */
-      })
+      .catch((e) =>
+        toast.show(`行を追加できませんでした：${e instanceof Error ? e.message : ''}`, 'error'),
+      )
   }
 
   function addChild(parentRow: Row) {
@@ -758,6 +766,31 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* 出たり消えたりする表示（絞り込み中など）は右側の固定ボタンより左に置く。
+              右寄せの並びなので、ここが増減してもボタンの位置は動かない。 */}
+          {/* Active-filter indicator + clear-all (絞り込みは各列の見出しから) */}
+          {anyColFilter && (
+            <button
+              onClick={() => setColFilters({})}
+              title="すべての列の絞り込みを解除"
+              className="flex items-center gap-1 rounded-[9px] border border-[var(--green)] bg-[var(--green-l)]/15 px-2.5 py-1.5 text-[12px] text-[var(--green-d)] hover:bg-[var(--green-l)]/30"
+            >
+              絞り込み {visibleRows.length}/{grid.rows.length}
+              <XIcon className="h-[13px] w-[13px]" />
+            </button>
+          )}
+          {/* Say WHY a row that does not match is on screen, so the count and the
+              grid never look like they disagree. */}
+          {filtersActive && newRowIds.length > 0 && (
+            <button
+              onClick={() => setNewRowIds([])}
+              title="追加した行の常時表示をやめる（絞り込みに合わない行は隠れます）"
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--ink2)] hover:bg-[var(--line2)]"
+            >
+              追加した {newRowIds.length} 行を表示中 ×
+            </button>
+          )}
+
           <SaveStatus />
 
           {/* undo / redo — the keyboard shortcuts exist too, but most people
@@ -792,7 +825,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
               </button>
               <span
                 className={cn(
-                  'whitespace-nowrap px-2.5 text-[12px]',
+                  'inline-block min-w-[92px] whitespace-nowrap px-2.5 text-center text-[12px]',
                   live ? 'text-[var(--ink2)]' : 'font-medium text-[#34507A]',
                 )}
               >
@@ -805,15 +838,19 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
               >
                 ›
               </button>
-              {!live && (
-                <button
-                  className="border-l border-[var(--line)] px-2 py-1.5 text-[11px] text-[var(--green-d)] hover:bg-[var(--line2)]"
-                  title="今日に戻る"
-                  onClick={backToToday}
-                >
-                  今日
-                </button>
-              )}
+              {/* 場所を常に取っておく（出たり消えたりでボタンが動かないように） */}
+              <button
+                className={cn(
+                  'border-l border-[var(--line)] px-2 py-1.5 text-[11px] text-[var(--green-d)] hover:bg-[var(--line2)]',
+                  live && 'invisible',
+                )}
+                title="今日に戻る"
+                onClick={backToToday}
+                tabIndex={live ? -1 : 0}
+                aria-hidden={live}
+              >
+                今日
+              </button>
             </div>
           )}
 
@@ -827,7 +864,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
                 className={cn(
                   'px-3.5 py-1.5 text-[12px]',
                   viewMode === v.m
-                    ? 'bg-[var(--green)] font-medium text-white'
+                    ? 'bg-[var(--green)] text-white'
                     : 'text-[var(--ink2)] hover:bg-[var(--line2)]',
                 )}
               >
@@ -843,7 +880,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             className={cn(
               'rounded-[9px] border px-3 py-1.5 text-[12px]',
               showDepLines
-                ? 'border-[var(--green)] bg-[var(--green)] font-medium text-white'
+                ? 'border-[var(--green)] bg-[var(--green)] text-white'
                 : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink2)] hover:bg-[var(--line2)]',
             )}
           >
@@ -857,7 +894,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             className={cn(
               'rounded-[9px] border px-3 py-1.5 text-[12px]',
               pinsCollapsed
-                ? 'border-[var(--green)] bg-[var(--green)] font-medium text-white'
+                ? 'border-[var(--green)] bg-[var(--green)] text-white'
                 : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink2)] hover:bg-[var(--line2)]',
             )}
           >
@@ -875,7 +912,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             className={cn(
               'rounded-[9px] border px-3 py-1.5 text-[12px]',
               hideDone
-                ? 'border-[var(--green)] bg-[var(--green)] font-medium text-white'
+                ? 'border-[var(--green)] bg-[var(--green)] text-white'
                 : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink2)] hover:bg-[var(--line2)]',
             )}
           >
@@ -889,7 +926,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             className={cn(
               'rounded-[9px] border px-3 py-1.5 text-[12px]',
               thisWeekOnly
-                ? 'border-[var(--green)] bg-[var(--green)] font-medium text-white'
+                ? 'border-[var(--green)] bg-[var(--green)] text-white'
                 : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink2)] hover:bg-[var(--line2)]',
             )}
           >
@@ -898,29 +935,6 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
 
           {/* full-text search (all columns) */}
           <SearchBox value={search} onChange={setSearch} />
-
-          {/* Active-filter indicator + clear-all (絞り込みは各列の見出しから) */}
-          {anyColFilter && (
-            <button
-              onClick={() => setColFilters({})}
-              title="すべての列の絞り込みを解除"
-              className="flex items-center gap-1 rounded-[9px] border border-[var(--green)] bg-[var(--green-l)]/15 px-2.5 py-1.5 text-[12px] text-[var(--green-d)] hover:bg-[var(--green-l)]/30"
-            >
-              絞り込み {visibleRows.length}/{grid.rows.length}
-              <XIcon className="h-[13px] w-[13px]" />
-            </button>
-          )}
-          {/* Say WHY a row that does not match is on screen, so the count and the
-              grid never look like they disagree. */}
-          {filtersActive && newRowIds.length > 0 && (
-            <button
-              onClick={() => setNewRowIds([])}
-              title="追加した行の常時表示をやめる（絞り込みに合わない行は隠れます）"
-              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--ink2)] hover:bg-[var(--line2)]"
-            >
-              追加した {newRowIds.length} 行を表示中 ×
-            </button>
-          )}
 
           {/* 既定の表示: one click back to the saved filter/sort (or to nothing). */}
           <DefaultViewButton
@@ -933,7 +947,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             }}
           />
 
-          <Button size="sm" onClick={newRow}>
+          <Button size="sm" onClick={() => newRow()}>
             <PlusIcon className="h-[15px] w-[15px]" />
             新規行
           </Button>
@@ -962,7 +976,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             body="このシートはこれから作るところです。1件追加して週ごとの予定工数を入れるか、すでにExcelで管理しているなら、シート設定から取り込めます。"
             actions={
               <>
-                <Button size="sm" onClick={newRow}>
+                <Button size="sm" onClick={() => newRow()}>
                   <PlusIcon className="h-[15px] w-[15px]" />
                   最初のタスクを追加
                 </Button>
@@ -1009,6 +1023,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             scrollStorageKey={live ? k(`scroll:${viewMode}`) : undefined}
             focusRowId={focusRowId}
             focusNonce={focusNonce}
+            reveal={reveal}
             colFilters={colFilters}
             filterOptions={filterOptions}
             sort={sort}
@@ -1038,11 +1053,16 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             }
             onInsertRow={insertRow}
             onAttrEdits={saveAttrEdits}
+            onAddRow={() => newRow(true)}
           />
         )}
-        <div className="mt-2 px-1 text-[11.5px] text-[var(--ink3)]">
+        {/* 新規行のボタンは上のツールバーにもあるが、行は末尾に入るので、一覧の
+            すぐ下（画面の下端）にも置く。 */}
+        <div className="mt-2 flex items-center gap-3 px-1 text-[11.5px] text-[var(--ink3)]">
+          <span>
           セルはクリックで入力（Enter保存／Esc取消）。ドラッグで範囲選択 → Ctrl+C / Ctrl+V
           でコピー・貼り付け、Delete でまとめて消去。Ctrl+Z で元に戻せます。
+          </span>
         </div>
       </div>
 

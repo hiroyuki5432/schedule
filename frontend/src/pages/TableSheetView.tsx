@@ -1,7 +1,7 @@
 // Editable table for non-grid sheets: attribute columns × rows, no weekly grid.
 // Each cell is editable per column type via InlineCell (text/number/date inputs,
 // dropdown/member selects, lookup read-only, status badge computed). Add row.
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import * as api from '@/api/client'
@@ -365,7 +365,12 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
   const isPinned = (i: number) => i < pinnedCount
   const lastPinnedAttr = pinnedCount - 1
 
-  /** 行を追加する。anchor を渡すと、その行の上／下に挿入する（要望: 行の挿入）。 */
+  /** 追加した行までスクロールする指示（sortedRows に現れたら1回だけ動く）。 */
+  const [revealId, setRevealId] = useState<string | null>(null)
+
+  /** 行を追加する。anchor を渡すと、その行の上／下に挿入する（要望: 行の挿入）。
+   *  末尾への追加（新規行ボタン）では、そこまでスクロールして、レコード詳細を開く
+   *  （要望: 新規行のときは詳細画面で、ID・件名などをまとめて入れたい）。 */
   const addRow = useCallback(
     (at?: { rowId: string; where: 'above' | 'below' }) => {
       api
@@ -374,9 +379,13 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
           ...(at?.where === 'above' ? { insert_before_id: at.rowId } : {}),
           ...(at?.where === 'below' ? { insert_after_id: at.rowId } : {}),
         })
-        .then((r) => {
+        .then(async (r) => {
           setNewRowIds((prev) => [...prev, String(r.id)])
-          return qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
+          await qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
+          if (!at) {
+            setRevealId(String(r.id))
+            setModalRowId(String(r.id))
+          }
         })
         .catch((e) =>
           toast.show(`行を追加できませんでした：${e instanceof Error ? e.message : ''}`, 'error'),
@@ -562,6 +571,15 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
     overscan: 8,
   })
   const virtualRows = rowVirt.getVirtualItems()
+  // 新規行の追加直後: その行までスクロールする（行は末尾に入るので画面の外になりがち）。
+  useEffect(() => {
+    if (!revealId) return
+    const idx = sortedRows.findIndex((r) => String(r.id) === revealId)
+    if (idx < 0) return
+    rowVirt.scrollToIndex(idx, { align: 'center' })
+    setRevealId(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealId, sortedRows])
   // ヘッダのチェック状態（表示中の行に対して）。
   const someVisibleSelected = sortedRows.some((r) => selected.has(r.id))
   const allVisibleSelected =
@@ -766,7 +784,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                 className={cn(
                   'rounded-[9px] border px-3 py-1.5 text-[12px]',
                   pinsCollapsed
-                    ? 'border-[var(--green)] bg-[var(--green)] font-medium text-white'
+                    ? 'border-[var(--green)] bg-[var(--green)] text-white'
                     : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink2)] hover:bg-[var(--line2)]',
                 )}
               >
@@ -971,6 +989,15 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
               </tbody>
             </table>
           </Card>
+        )}
+        {/* 行は末尾に入るので、新規行のボタンを一覧のすぐ下（画面の下端）にも置く。 */}
+        {!detailQ.isLoading && rows.length > 0 && (
+          <div className="mt-2 flex items-center px-1">
+            <Button size="sm" variant="outline" onClick={() => addRow()}>
+              <PlusIcon className="h-[15px] w-[15px]" />
+              新規行
+            </Button>
+          </div>
         )}
       </div>
 

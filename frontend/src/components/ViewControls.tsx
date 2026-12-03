@@ -22,15 +22,16 @@ export function SearchBox({
         placeholder={placeholder}
         className="w-[150px] bg-transparent py-1.5 text-[12px] outline-none"
       />
-      {value && (
-        <button
-          onClick={() => onChange('')}
-          className="flex-shrink-0 text-[var(--ink3)] hover:text-[var(--ink)]"
-          title="検索クリア"
-        >
-          <XIcon className="h-[14px] w-[14px]" />
-        </button>
-      )}
+      {/* 入力の有無で幅が変わって隣のボタンが動かないよう、×は常に場所を取る */}
+      <button
+        onClick={() => onChange('')}
+        className={`flex-shrink-0 text-[var(--ink3)] hover:text-[var(--ink)] ${value ? '' : 'invisible'}`}
+        title="検索クリア"
+        tabIndex={value ? 0 : -1}
+        aria-hidden={!value}
+      >
+        <XIcon className="h-[14px] w-[14px]" />
+      </button>
     </div>
   )
 }
