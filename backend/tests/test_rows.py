@@ -172,3 +172,67 @@ def test_status_and_key_columns_are_never_inherited(auth_client):
     parent = make_row(auth_client, sid, {})
     child = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
     assert child["key_value"] != parent["key_value"]
+
+
+# ---------------------------------------------------------------------------
+# ドラッグでの並べ替え（POST /api/rows/{id}/move）
+# ---------------------------------------------------------------------------
+def _order(client, sid):
+    """画面と同じ並び（親の直後に子）。GET の並び順がそのまま画面の並び。"""
+    return [r["id"] for r in client.get(f"/api/sheets/{sid}/rows").json()]
+
+
+def test_move_top_level_row_takes_its_children_along(auth_client):
+    sid = make_sheet(auth_client)
+    a = make_row(auth_client, sid)["id"]
+    b = make_row(auth_client, sid)["id"]
+    c = make_row(auth_client, sid)["id"]
+    a1 = auth_client.post(f"/api/rows/{a}/children", json={}).json()["id"]
+    a2 = auth_client.post(f"/api/rows/{a}/children", json={}).json()["id"]
+
+    r = auth_client.post(f"/api/rows/{a}/move", json={"after_id": c})
+    assert r.status_code == 200, r.text
+    got = _order(auth_client, sid)
+    # a は子ごと c の後ろへ。b, c の順は変わらない。
+    assert [i for i in got if i in (b, c)] == [b, c]
+    assert got.index(a) < got.index(a1) < got.index(a2)
+    assert got.index(c) < got.index(a)
+    assert got.index(a2) - got.index(a) == 2  # 子は親の直後にまとまっている
+
+
+def test_move_before_and_the_child_order_among_siblings(auth_client):
+    sid = make_sheet(auth_client)
+    a = make_row(auth_client, sid)["id"]
+    b = make_row(auth_client, sid)["id"]
+    assert auth_client.post(f"/api/rows/{b}/move", json={"before_id": a}).status_code == 200
+    assert _order(auth_client, sid) == [b, a]
+
+    c1 = auth_client.post(f"/api/rows/{a}/children", json={}).json()["id"]
+    c2 = auth_client.post(f"/api/rows/{a}/children", json={}).json()["id"]
+    assert auth_client.post(f"/api/rows/{c2}/move", json={"before_id": c1}).status_code == 200
+    got = _order(auth_client, sid)
+    assert got.index(c2) < got.index(c1)
+    assert got.index(a) < got.index(c2)
+
+
+def test_a_child_cannot_move_under_another_parent_and_content_is_untouched(auth_client):
+    sid = make_sheet(auth_client)
+    a = make_row(auth_client, sid)["id"]
+    b = make_row(auth_client, sid)["id"]
+    c1 = auth_client.post(f"/api/rows/{a}/children", json={}).json()
+    before = auth_client.get(f"/api/sheets/{sid}/rows").json()
+
+    r = auth_client.post(f"/api/rows/{c1['id']}/move", json={"after_id": b})
+    assert r.status_code == 400
+    r = auth_client.post(f"/api/rows/{a}/move", json={"before_id": c1["id"]})
+    assert r.status_code == 400  # 自分の子の位置へは動かせない
+    r = auth_client.post(f"/api/rows/{a}/move", json={})
+    assert r.status_code == 400
+    assert auth_client.get(f"/api/sheets/{sid}/rows").json() == before
+
+    # 並べ替えは行の内容・バージョンを変えない。
+    auth_client.post(f"/api/rows/{b}/move", json={"before_id": a})
+    after = {r["id"]: r for r in auth_client.get(f"/api/sheets/{sid}/rows").json()}
+    for r in before:
+        assert after[r["id"]]["version"] == r["version"]
+        assert after[r["id"]]["data"] == r["data"]

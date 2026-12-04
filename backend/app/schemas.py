@@ -201,6 +201,13 @@ class RowCreate(BaseModel):
     insert_after_id: Optional[int] = None
 
 
+class RowMove(BaseModel):
+    """行の並べ替え（ドラッグ）。どちらか一方に、基準にする行を指定する。"""
+
+    before_id: Optional[int] = None
+    after_id: Optional[int] = None
+
+
 class RowBulkUpdateItem(BaseModel):
     id: int
     # 書き換えるセルだけ（{列ID: 値}）。ここに無い列は触らない。

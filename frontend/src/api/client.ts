@@ -149,6 +149,10 @@ export const createRow = (
 
 /** Create a subtask (子タスク) under a parent task. Inherits weekly effort,
  *  milestones and 日報-driven actuals like any task; id = parent key + '-NN'. */
+/** 行を、指定した行の前（before_id）／後ろ（after_id）へ動かす（ドラッグでの並べ替え）。 */
+export const moveRow = (id: string, body: { before_id: string } | { after_id: string }) =>
+  http.post<{ moved: number }>(`/api/rows/${id}/move`, body)
+
 export const createChildRow = (
   parentId: string,
   body: { key_value?: string; data: Row['data'] },

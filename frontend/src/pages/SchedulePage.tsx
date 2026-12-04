@@ -649,6 +649,16 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
       )
   }
 
+  /** ドラッグでの並べ替え。並びだけが変わる（サーバが並び順を書き換える）。 */
+  function moveRowTo(row: Row, targetRowId: string, pos: 'before' | 'after') {
+    api
+      .moveRow(String(row.id), pos === 'before' ? { before_id: targetRowId } : { after_id: targetRowId })
+      .then(() => qc.invalidateQueries({ queryKey: ['sheet', sheetId] }))
+      .catch((e) =>
+        toast.show(`並べ替えできませんでした：${e instanceof Error ? e.message : ''}`, 'error'),
+      )
+  }
+
   function addChild(parentRow: Row) {
     // 親から引き継ぐ列（担当など）はサーバが入れる（列の設定「子タスクに引き継ぐ」）。
     api
@@ -1088,6 +1098,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
               notes.save.mutate({ rowId: String(r.id), cellKey, text: '' })
             }
             onInsertRow={insertRow}
+            onMoveRow={moveRowTo}
             onAttrEdits={saveAttrEdits}
             onAddRow={() => newRow(true)}
           />

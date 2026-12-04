@@ -287,6 +287,8 @@ interface Props {
   onDeleteNote?: (row: Row, cellKey: string) => void
   /** 行の上／下に挿入（要望: Excel の「行の挿入」）。 */
   onInsertRow?: (row: Row, where: 'above' | 'below') => void
+  /** ドラッグで行を並べ替える（基準の行の前／後ろへ）。親は子ごと動く。 */
+  onMoveRow?: (row: Row, targetRowId: string, pos: 'before' | 'after') => void
   /** 属性セルの範囲の書き込み（貼り付け・消去・フィル）。 */
   onAttrEdits?: (edits: CellEdit[], label: string) => void
   /** 末尾の「＋ 新規行」。押すと空の行を末尾に足す。 */
@@ -343,6 +345,7 @@ export function GanttGrid({
   onEditNote,
   onDeleteNote,
   onInsertRow,
+  onMoveRow,
   onAttrEdits,
   onAddRow,
   onSetBreakdown,
@@ -849,6 +852,61 @@ export function GanttGrid({
       setEditing(null)
     },
     [rowIndexById, displayRows, weeks.length, isCellEditable, ensureWeekVisible, rowVirt],
+  )
+
+  // ---- 行のドラッグ並べ替え -------------------------------------------------
+  // 行の「⠿」をつかんで、行の上半分／下半分へ落とす。親は子ごと動き、子は同じ親の子の
+  // 間でだけ動ける（別の親へ付け替えると親子の工数集計が変わるので、並べ替えとは別）。
+  // 画面の並べ替え（列の昇順・降順）が効いているときは、並びが保存順と違うので使えない。
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{
+    rowId: string
+    side: 'top' | 'bottom'
+    targetId: string
+    pos: 'before' | 'after'
+  } | null>(null)
+  const canReorder = !!onMoveRow && editable && !sort
+
+  const dropFor = useCallback(
+    (target: ScheduleRowModel, clientY: number, rowEl: HTMLElement) => {
+      if (!dragId) return null
+      const di = rowIndexById.get(dragId)
+      const ti = rowIndexById.get(String(target.row.id))
+      if (di == null || ti == null) return null
+      const D = displayRows[di]
+      const rect = rowEl.getBoundingClientRect()
+      const pos: 'before' | 'after' = clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      const tid = String(target.row.id)
+      if (tid === dragId) return null
+      if (D.depth === 0) {
+        if (target.parentRowId === dragId) return null // 自分の子の上には落とせない
+        if (target.depth === 1) {
+          // 別の親の子: そのかたまりの末尾（最後の子の下半分）だけ「かたまりの後ろ」になる。
+          const next = displayRows[ti + 1]
+          const isLast = !next || next.parentRowId !== target.parentRowId
+          return pos === 'after' && isLast
+            ? { rowId: tid, side: 'bottom' as const, targetId: tid, pos }
+            : null
+        }
+        if (pos === 'before') return { rowId: tid, side: 'top' as const, targetId: tid, pos }
+        let last = ti
+        while (displayRows[last + 1]?.parentRowId === tid) last++
+        return {
+          rowId: String(displayRows[last].row.id),
+          side: 'bottom' as const,
+          targetId: tid,
+          pos,
+        }
+      }
+      if (target.parentRowId !== D.parentRowId) return null
+      return {
+        rowId: tid,
+        side: pos === 'before' ? ('top' as const) : ('bottom' as const),
+        targetId: tid,
+        pos,
+      }
+    },
+    [dragId, displayRows, rowIndexById],
   )
 
   /** Clear every editable cell in the selection (Delete/Backspace). */
@@ -1592,8 +1650,31 @@ export function GanttGrid({
                 className={cn(
                   'group/row absolute left-0 flex border-b border-[var(--line2)] transition-colors duration-300',
                   isFocus ? 'bg-[#FCEFD0]' : isParent ? 'bg-[#F1EEE2]' : odd && 'bg-[#FCFBF7]',
+                  dragId === String(model.row.id) && 'opacity-40',
                 )}
                 style={{ top: HEAD_H + vRow.start, height: ROW_H, width: totalW }}
+                onDragOver={(e) => {
+                  if (!dragId) return
+                  const d = dropFor(model, e.clientY, e.currentTarget)
+                  if (d) {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                  }
+                  setDrop((prev) =>
+                    prev?.rowId === d?.rowId && prev?.side === d?.side && prev?.pos === d?.pos
+                      ? prev
+                      : d,
+                  )
+                }}
+                onDrop={(e) => {
+                  const d = dropFor(model, e.clientY, e.currentTarget)
+                  const moving = dragId ? displayRows[rowIndexById.get(dragId) ?? -1] : undefined
+                  setDragId(null)
+                  setDrop(null)
+                  if (!d || !moving || !onMoveRow) return
+                  e.preventDefault()
+                  onMoveRow(moving.row, d.targetId, d.pos)
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   hideTip()
@@ -1610,6 +1691,13 @@ export function GanttGrid({
                   })
                 }}
               >
+                {/* ドラッグ中の挿入位置の線 */}
+                {drop?.rowId === String(model.row.id) && (
+                  <div
+                    className="pointer-events-none absolute left-0 right-0 z-30 h-[3px] rounded bg-[var(--green)]"
+                    style={drop.side === 'top' ? { top: -2 } : { bottom: -2 }}
+                  />
+                )}
                 {/* pinned: ID + title */}
                 <div
                   data-pinned-attrs
@@ -1691,6 +1779,28 @@ export function GanttGrid({
                         「E2…」まで削られていた。重ねて出すので ID の幅を使わない。 */}
                     <div className="absolute right-0.5 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
                       {depBadge('')}
+                      {canReorder && (
+                        <span
+                          draggable
+                          role="button"
+                          aria-label="ドラッグして行を並べ替え"
+                          title="ドラッグして並べ替え（親は子ごと動きます）"
+                          onDragStart={(e) => {
+                            setDragId(String(model.row.id))
+                            e.dataTransfer.effectAllowed = 'move'
+                            e.dataTransfer.setData('text/plain', String(model.row.id))
+                            const cell = e.currentTarget.closest('[data-pinned-attrs]')
+                            if (cell) e.dataTransfer.setDragImage(cell, 12, 12)
+                          }}
+                          onDragEnd={() => {
+                            setDragId(null)
+                            setDrop(null)
+                          }}
+                          className="flex h-5 w-4 flex-shrink-0 cursor-grab items-center justify-center rounded text-[12px] leading-none text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)] active:cursor-grabbing"
+                        >
+                          ⠿
+                        </span>
+                      )}
                       <button
                         type="button"
                         title="このタスクを開く（全項目の編集・変更履歴）"

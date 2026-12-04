@@ -19,6 +19,7 @@ from app.schemas import (
     RowBulkUpdate,
     RowCreate,
     RowEventOut,
+    RowMove,
     RowOut,
     RowUpdate,
 )
@@ -389,6 +390,111 @@ def delete_row(
     batch = trash_service.trash_rows(db, user, sheet, [row])
     db.commit()
     return {"deleted": batch.row_count, "trash_id": batch.id}
+
+
+def display_order(rows: list[tuple[int, int | None, int | None]]) -> list[int]:
+    """画面と同じ並び（親ごとに、親の直後にその子）の行IDを返す。
+
+    rows = (id, parent_row_id, sort_order)。最上位は sort_order, id の順、子も同様。
+    親が見つからない子（親が消えた等）は最上位として扱う。
+    """
+    ids = {r[0] for r in rows}
+    key = lambda r: (r[2] or 0, r[0])  # noqa: E731
+    tops = sorted((r for r in rows if r[1] is None or r[1] not in ids), key=key)
+    kids: dict[int, list[tuple[int, int | None, int | None]]] = {}
+    for r in rows:
+        if r[1] is not None and r[1] in ids:
+            kids.setdefault(r[1], []).append(r)
+    out: list[int] = []
+    for t in tops:
+        out.append(t[0])
+        out.extend(k[0] for k in sorted(kids.get(t[0], []), key=key))
+    return out
+
+
+def moved_order(
+    rows: list[tuple[int, int | None, int | None]], moving: int, anchor: int, before: bool
+) -> list[int]:
+    """`moving` を `anchor` の前／後ろへ動かした後の並び（行ID）。
+
+    - 最上位の行は、子ごと動く。基準が子のときは、その親のかたまりを基準にする。
+    - 子は、同じ親の子の間だけで動ける（別の親へは動かせない — 親子の工数の
+      集計が変わってしまうので、並べ替えとは別の操作にする）。
+    """
+    parent = {r[0]: (r[1] if r[1] in {x[0] for x in rows} else None) for r in rows}
+    order = display_order(rows)
+    if moving == anchor:
+        raise ValueError("同じ行は基準にできません")
+    if parent[moving] is None:
+        block = [moving, *[i for i in order if parent[i] == moving]]
+        if anchor in block:
+            raise ValueError("自分の子タスクの位置へは移動できません")
+        target = parent[anchor] if parent[anchor] is not None else anchor
+        rest = [i for i in order if i not in block]
+        at = rest.index(target)
+        if not before:
+            at += 1
+            while at < len(rest) and parent[rest[at]] == target:
+                at += 1
+        return rest[:at] + block + rest[at:]
+    if parent[anchor] != parent[moving] and anchor != parent[moving]:
+        raise ValueError("子タスクは、同じ親の子タスクの間でだけ並べ替えられます")
+    rest = [i for i in order if i != moving]
+    if anchor == parent[moving]:
+        at = rest.index(anchor) + 1  # 親の直後 = 先頭の子
+    else:
+        at = rest.index(anchor) + (0 if before else 1)
+    return rest[:at] + [moving] + rest[at:]
+
+
+@router.post("/rows/{row_id}/move")
+def move_row(
+    row_id: int,
+    payload: RowMove,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """行を、指定した行の前／後ろへ動かす（ドラッグでの並べ替え）。
+
+    並び順（sort_order）だけを書き換え、行の内容・バージョンには触れない。親は子ごと動く。
+    """
+    if (payload.before_id is None) == (payload.after_id is None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="before_id か after_id のどちらか一方を指定してください",
+        )
+    row = get_row_for_user(db, row_id, user)
+    anchor_id = payload.before_id if payload.before_id is not None else payload.after_id
+    anchor = get_row_for_user(db, anchor_id, user)
+    if anchor.sheet_id != row.sheet_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="別のシートの行は基準にできません"
+        )
+    rows = [
+        (r.id, r.parent_row_id, r.sort_order)
+        for r in db.execute(
+            select(Row.id, Row.parent_row_id, Row.sort_order).where(Row.sheet_id == row.sheet_id)
+        )
+    ]
+    try:
+        new_order = moved_order(rows, row.id, anchor.id, payload.before_id is not None)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    current = {r[0]: r[2] for r in rows}
+    changed = 0
+    for n, rid in enumerate(new_order, start=1):
+        if current.get(rid) == n:
+            continue
+        db.execute(
+            update(Row)
+            .where(Row.id == rid)
+            # updated_at はそのまま（並びを変えただけで「更新された」ことにしない）。
+            .values(sort_order=n, updated_at=Row.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        changed += 1
+    db.commit()
+    return {"moved": changed}
 
 
 @router.post("/rows/bulk-delete")
