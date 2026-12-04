@@ -66,6 +66,7 @@ app = FastAPI(title="工数スケジュール管理 API", version=VERSION, lifes
 app.add_middleware(
     SessionMiddleware,
     secret_key=settings.SESSION_SECRET,
+    session_cookie=settings.SESSION_COOKIE,
     https_only=settings.COOKIE_SECURE,  # true in prod (HTTPS); false for local dev
     same_site="lax",
 )

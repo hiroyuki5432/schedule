@@ -13,6 +13,21 @@ export class ApiError extends Error {
   }
 }
 
+// ログイン切れ（401）を知らせる先。useAuth が登録する。画面はログイン状態をページを
+// 開いたときにしか確かめないので、これが無いと、ログインが切れたまま画面が出続け、
+// 書き込んだときだけ "Not authenticated" が出てログイン画面へ戻れなくなる。
+let unauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn
+}
+
+/** 401 を受けたら知らせる。/api/auth/* は除く（ログイン失敗・起動時の未ログイン確認は
+ *  「ログインが切れた」ではない）。 */
+export function notifyIfUnauthorized(path: string, status: number): void {
+  if (status === 401 && !path.startsWith('/api/auth/')) unauthorizedHandler?.()
+}
+
 type Json = Record<string, unknown> | unknown[] | undefined
 
 async function request<T>(
@@ -46,6 +61,7 @@ async function request<T>(
   }
 
   if (!res.ok) {
+    notifyIfUnauthorized(path, res.status)
     const detail =
       (payload && typeof payload === 'object' && 'detail' in payload
         ? String((payload as { detail: unknown }).detail)

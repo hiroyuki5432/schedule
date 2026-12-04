@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/Input'
 import { FRONTEND_BUILD, shortLabel } from '@/lib/version'
 
 export function LoginPage() {
-  const { login } = useAuth()
+  const { login, sessionExpired } = useAuth()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
@@ -101,6 +101,12 @@ export function LoginPage() {
                 placeholder="••••••••"
               />
             </label>
+
+            {sessionExpired && !error && (
+              <div className="rounded-[9px] border border-[#E8C7BD] bg-[#FBEDE8] px-3 py-2 text-[12px] text-[#A8442B]">
+                ログインが切れていました。もう一度ログインしてください。
+              </div>
+            )}
 
             {error && (
               <div className="rounded-[9px] border border-[#E8C7BD] bg-[#FBEDE8] px-3 py-2 text-[12px] text-[#A8442B]">

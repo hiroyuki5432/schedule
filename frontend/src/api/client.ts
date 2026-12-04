@@ -1,5 +1,5 @@
 // Typed API client — one function per endpoint in docs/API.md.
-import { http, ApiError } from '@/lib/http'
+import { http, ApiError, notifyIfUnauthorized } from '@/lib/http'
 import type {
   AggregateRow,
   CellNote,
@@ -486,6 +486,7 @@ async function postForm<T>(url: string, form: FormData): Promise<T> {
   const text = await res.text()
   const payload = text ? JSON.parse(text) : {}
   if (!res.ok) {
+    notifyIfUnauthorized(url, res.status)
     throw new ApiError(res.status, payload?.detail ?? `HTTP ${res.status}`)
   }
   return payload

@@ -19,7 +19,7 @@
 - lookup 列で XLOOKUP 的参照（ID等で他シートを照合）。
 
 ## 2. スタック / 構成
-- backend: FastAPI + SQLAlchemy2.0 + PostgreSQL（`backend/`）。Cookieセッション認証（SessionMiddleware）。
+- backend: FastAPI + SQLAlchemy2.0 + PostgreSQL（`backend/`）。Cookieセッション認証（SessionMiddleware、cookie 名は `schedule_session`。既定の `session` だと同じホストの別アプリと上書きし合う。v1.3.0〜）。
 - frontend: React+Vite+TS + Tailwind + TanStack Query/Virtual（`frontend/`）。状態は React Query。
 - 実行: Docker Compose（db / backend / frontend）。開発=Windows、本番想定=Ubuntu。
 - 認証: メール+パスワード（管理者発行）。Admin/Member の2ロール、全データ org_id スコープ。
