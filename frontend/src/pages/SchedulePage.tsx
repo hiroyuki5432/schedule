@@ -112,6 +112,8 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
   // last view (要望: 前回の表示から開始).
   const k = (name: string) => `view:sched:${sheetId}:${name}`
   const [viewMode, setViewMode] = usePersistentState<ViewMode>(k('viewMode'), 'week')
+  // 過去の週（月）を折りたたむ。初期は折りたたみ、必要なときに開く。
+  const [hidePast, setHidePast] = usePersistentState<boolean>(k('hidePast'), true)
   const colW = viewMode === 'month' ? MONTH_W : WEEK_W
   // as-of stepping: 0 = today (live); negative offset = weeks back. Lets the
   // user view a past week's recorded plan (週次スナップショット). Week view only.
@@ -893,6 +895,21 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             ))}
           </div>
 
+          {/* 過去の折りたたみ（今日を見ているときだけ。過去がある場合のみ） */}
+          {live && lineIndex > 0 && (
+            <button
+              onClick={() => setHidePast((v) => !v)}
+              title={
+                hidePast
+                  ? `今日より前の${viewMode === 'month' ? '月' : '週'}（${lineIndex}${viewMode === 'month' ? 'か月' : '週'}分）を開く`
+                  : '今日より前を折りたたむ'
+              }
+              className="rounded-[9px] border border-[var(--line)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--ink2)] hover:bg-[var(--line2)]"
+            >
+              {hidePast ? `◀ 過去を開く（${lineIndex}${viewMode === 'month' ? 'か月' : '週'}）` : '過去を折りたたむ ▶'}
+            </button>
+          )}
+
           {/* dependency lines toggle (先行→後段の依存・逆ザヤを線で表示) */}
           <button
             onClick={() => setShowDepLines((v) => !v)}
@@ -1031,6 +1048,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             lineIndex={lineIndex}
             live={live}
             weekColWidth={colW}
+            hidePast={hidePast}
             viewMode={viewMode}
             editable={live}
             pinnedCount={pinnedCount}

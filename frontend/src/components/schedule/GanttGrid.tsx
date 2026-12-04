@@ -233,6 +233,8 @@ interface Props {
   lineIndex: number
   live: boolean
   weekColWidth: number
+  /** 過去の週（基準の週より前）を折りたたむ。見ている週が今日のときだけ効く。 */
+  hidePast?: boolean
   /** 'month' aggregates columns into calendar months (cosmetic labels here). */
   viewMode?: 'week' | 'month'
   editable: boolean
@@ -312,6 +314,7 @@ export function GanttGrid({
   lineIndex,
   live,
   weekColWidth,
+  hidePast = false,
   viewMode = 'week',
   editable,
   pinnedCount,
@@ -528,6 +531,9 @@ export function GanttGrid({
   // only the weeks inside the viewport. The week area starts at pinnedW + attrW
   // in scroll-content coordinates, and the frozen columns cover the leftmost
   // `pinnedW` pixels of the viewport, so both offsets enter the calculation.
+  // 折りたたんだ過去の列数。この数より前の列は描かず、x座標も詰める（x = (列 - hidden) × 幅）。
+  // 過去の週に別の基準で見ている（live でない）ときは折りたたまない。
+  const hidden = hidePast && live && lineIndex > 0 ? Math.min(lineIndex, weeks.length) : 0
   const [weekRange, setWeekRange] = useState<[number, number]>([0, 0])
   useEffect(() => {
     const el = scrollRef.current
@@ -539,12 +545,12 @@ export function GanttGrid({
       const viewLeft = el.scrollLeft + pinnedW
       const viewRight = el.scrollLeft + el.clientWidth
       const start = Math.max(
-        0,
-        Math.floor((viewLeft - gridLeft) / weekColWidth) - WEEK_OVERSCAN,
+        hidden,
+        Math.floor((viewLeft - gridLeft) / weekColWidth) + hidden - WEEK_OVERSCAN,
       )
       const end = Math.min(
         weeks.length,
-        Math.ceil((viewRight - gridLeft) / weekColWidth) + WEEK_OVERSCAN,
+        Math.ceil((viewRight - gridLeft) / weekColWidth) + hidden + WEEK_OVERSCAN,
       )
       setWeekRange((prev) =>
         prev[0] === start && prev[1] === end ? prev : [start, Math.max(start, end)],
@@ -562,7 +568,7 @@ export function GanttGrid({
       ro.disconnect()
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [pinnedW, attrW, weekColWidth, weeks.length])
+  }, [pinnedW, attrW, weekColWidth, weeks.length, hidden])
 
   /** Week indices currently worth rendering (viewport + overscan). 列数で頭打ちに
    *  する — 週→月に切り替えた直後の1回は、週表示の範囲のまま描こうとして
@@ -579,17 +585,18 @@ export function GanttGrid({
     (wi: number) => {
       const el = scrollRef.current
       if (!el) return
-      const cellLeft = pinnedW + attrW + wi * weekColWidth
+      if (wi < hidden) return
+      const cellLeft = pinnedW + attrW + (wi - hidden) * weekColWidth
       const cellRight = cellLeft + weekColWidth
       const viewLeft = el.scrollLeft + pinnedW
       const viewRight = el.scrollLeft + el.clientWidth
       if (cellLeft < viewLeft) el.scrollLeft = cellLeft - pinnedW - 8
       else if (cellRight > viewRight) el.scrollLeft = cellRight - el.clientWidth + 8
     },
-    [pinnedW, attrW, weekColWidth],
+    [pinnedW, attrW, weekColWidth, hidden],
   )
 
-  const gridW = weeks.length * weekColWidth
+  const gridW = (weeks.length - hidden) * weekColWidth
   const totalW = pinnedW + attrW + gridW
   const totalH = displayRows.length * ROW_H
 
@@ -848,19 +855,44 @@ export function GanttGrid({
   const clearSelection = useCallback(() => {
     if (!selRect || !editable) return
     const cells: Array<{ m: ScheduleRowModel; wi: number; value: number | null }> = []
+    // 値はあるのに消せなかったセルの数（理由別）。何も起きないのが一番わかりにくいので、
+    // 消せなかった理由は必ず画面に出す。
+    let pastSkipped = 0
+    let parentSkipped = 0
     for (let r = selRect.r0; r <= selRect.r1; r++) {
       const m = displayRows[r]
       for (let w = selRect.w0; w <= selRect.w1; w++) {
-        if (!isCellEditable(m, w)) continue
         if (shownValue(m, w) == null) continue
+        if (!isCellEditable(m, w)) {
+          if (w < lineIndex) pastSkipped++
+          else parentSkipped++
+          continue
+        }
         cells.push({ m, wi: w, value: null })
       }
     }
-    if (cells.length === 0) return
+    const why: string[] = []
+    if (pastSkipped > 0) why.push(`過去の週の実績${pastSkipped}セルは日報の値なので消せません（日報で直します）`)
+    if (parentSkipped > 0)
+      why.push(`子を持つ親の${pastSkipped > 0 ? '' : '週'}${parentSkipped}セルは子の合計なので消せません（月表示で見積を入れ直します）`)
+    if (!editable) why.push('このシートは編集できません')
+    if (cells.length === 0) {
+      toast.show(
+        why.length > 0 ? `消せるセルがありません：${why.join('／')}` : '選んだセルに消す値がありません',
+        'info',
+        4500,
+      )
+      return
+    }
     const edits = buildEdits(cells)
     onBulkSaveWeeks(edits)
-    toast.show(`${edits.length}セルを空にしました（Ctrl+Z で元に戻せます）`, 'info', 3000)
+    toast.show(
+      `${edits.length}セルを空にしました（Ctrl+Z で元に戻せます）${why.length > 0 ? `。${why.join('／')}` : ''}`,
+      'info',
+      why.length > 0 ? 5000 : 3000,
+    )
   }, [
+    lineIndex,
     selRect,
     editable,
     displayRows,
@@ -1143,20 +1175,20 @@ export function GanttGrid({
         const pm = displayRows[pIndex]
         if (pm.finishIdx == null) continue
         out.push({
-          x1: (pm.finishIdx + 1) * weekColWidth,
+          x1: (pm.finishIdx + 1 - hidden) * weekColWidth,
           y1: pIndex * ROW_H + ROW_H / 2,
-          x2: sIdx * weekColWidth,
+          x2: (sIdx - hidden) * weekColWidth,
           y2: succIndex * ROW_H + ROW_H / 2,
           violation: sIdx < pm.finishIdx,
         })
       }
     }
     return out
-  }, [showDepLines, displayRows, weekColWidth])
+  }, [showDepLines, displayRows, weekColWidth, hidden])
 
   const monthSpans = useMemo(() => {
     const spans: Array<{ startIdx: number; span: number; month: number }> = []
-    let i = 0
+    let i = hidden
     while (i < weeks.length) {
       let j = i + 1
       while (j < weeks.length && !monthStart[j]) j++
@@ -1164,12 +1196,12 @@ export function GanttGrid({
       i = j
     }
     return spans
-  }, [weeks, monthStart])
+  }, [weeks, monthStart, hidden])
 
   // Year band (Feature 3): contiguous spans of weeks sharing a calendar year.
   const yearSpans = useMemo(() => {
     const spans: Array<{ startIdx: number; span: number; year: number }> = []
-    let i = 0
+    let i = hidden
     while (i < weeks.length) {
       const year = weeks[i].getFullYear()
       let j = i + 1
@@ -1178,9 +1210,9 @@ export function GanttGrid({
       i = j
     }
     return spans
-  }, [weeks])
+  }, [weeks, hidden])
 
-  const lineXInGrid = lineIndex * weekColWidth
+  const lineXInGrid = (lineIndex - hidden) * weekColWidth
 
   // On first load, restore the last horizontal scroll position (要望: 前回の表示位置
   // から開始) when one is saved; otherwise scroll so "today" is visible.
@@ -1273,7 +1305,7 @@ export function GanttGrid({
     // Bring the task's bars into view horizontally too (its first planned week).
     const m = displayRows[idx]
     if (m.startIdx != null && scrollRef.current) {
-      scrollRef.current.scrollLeft = Math.max(0, attrW + m.startIdx * weekColWidth - 200)
+      scrollRef.current.scrollLeft = Math.max(0, attrW + Math.max(0, m.startIdx - hidden) * weekColWidth - 200)
     }
     setHighlightId(String(focusRowId))
     const t = window.setTimeout(() => setHighlightId(null), 3500)
@@ -1457,7 +1489,7 @@ export function GanttGrid({
                     key={s.startIdx}
                     className={cn(
                       'flex h-full flex-shrink-0 items-center justify-center border-b border-[var(--line2)] text-[10.5px] font-semibold text-[var(--ink2)]',
-                      s.startIdx > 0 && 'border-l border-[var(--line)]',
+                      s.startIdx > hidden && 'border-l border-[var(--line)]',
                     )}
                     style={{ width: s.span * weekColWidth }}
                   >
@@ -1472,7 +1504,7 @@ export function GanttGrid({
                     key={s.startIdx}
                     className={cn(
                       'flex h-full flex-shrink-0 items-center justify-center text-[11px] text-[var(--ink3)]',
-                      s.startIdx > 0 && 'border-l border-[var(--line)]',
+                      s.startIdx > hidden && 'border-l border-[var(--line)]',
                     )}
                     style={{ width: s.span * weekColWidth }}
                   >
@@ -1486,7 +1518,11 @@ export function GanttGrid({
                 // header (z-40) so it can't overlap the pinned columns when the
                 // today column scrolls near the freeze boundary.
                 <div
-                  className="pointer-events-none absolute top-0 z-20 -translate-x-1/2 whitespace-nowrap rounded-[5px] border border-[var(--line)] bg-[var(--surface)] px-1 text-[10px] font-medium leading-[15px]"
+                  className={cn(
+                    'pointer-events-none absolute top-0 z-20 whitespace-nowrap rounded-[5px] border border-[var(--line)] bg-[var(--surface)] px-1 text-[10px] font-medium leading-[15px]',
+                    // 過去を折りたたんだときは今日が左端なので、左へはみ出させない。
+                    lineXInGrid > 0 && '-translate-x-1/2',
+                  )}
                   style={{ left: lineXInGrid, color: capColor }}
                 >
                   {capLabel}
@@ -1822,7 +1858,7 @@ export function GanttGrid({
                       return (
                         <WeekCellInput
                           key={wi}
-                          left={wi * weekColWidth}
+                          left={(wi - hidden) * weekColWidth}
                           width={weekColWidth}
                           initial={current}
                           seed={editing.seed}
@@ -1852,7 +1888,7 @@ export function GanttGrid({
                         note={weekNote}
                         cell={cell}
                         monthStart={monthStart[wi]}
-                        left={wi * weekColWidth}
+                        left={(wi - hidden) * weekColWidth}
                         width={weekColWidth}
                         live={live}
                         editable={cellEditable}
@@ -1916,8 +1952,10 @@ export function GanttGrid({
                     const f = model.finishIdx
                     if (s == null || f == null || model.progress == null) return null
                     if (model.gantt.plannedSum <= 0) return null
-                    const x0 = s * weekColWidth
-                    const spanW = (f - s + 1) * weekColWidth
+                    if (f < hidden) return null
+                    const s0 = Math.max(s, hidden)
+                    const x0 = (s0 - hidden) * weekColWidth
+                    const spanW = (f - s0 + 1) * weekColWidth
                     const pf = Math.max(0, Math.min(1, model.progress / 100))
                     const ef = Math.max(0, Math.min(1, model.expectedPct))
                     return (
@@ -2000,9 +2038,9 @@ export function GanttGrid({
             <div
               className="pointer-events-none absolute z-[13] rounded-[2px]"
               style={{
-                left: pinnedW + attrW + selRect.w0 * weekColWidth,
+                left: pinnedW + attrW + (Math.max(selRect.w0, hidden) - hidden) * weekColWidth,
                 top: HEAD_H + selRect.r0 * ROW_H,
-                width: (selRect.w1 - selRect.w0 + 1) * weekColWidth,
+                width: Math.max(0, selRect.w1 - Math.max(selRect.w0, hidden) + 1) * weekColWidth,
                 height: (selRect.r1 - selRect.r0 + 1) * ROW_H,
                 border: '2px solid var(--green)',
                 boxShadow: '0 0 0 1px rgba(255,255,255,.5) inset',
@@ -2096,7 +2134,7 @@ export function GanttGrid({
                       'absolute top-0 flex h-full items-center justify-center leading-none',
                       monthStart[wi] && 'shadow-[inset_1px_0_0_var(--line2)]',
                     )}
-                    style={{ left: wi * weekColWidth, width: weekColWidth }}
+                    style={{ left: (wi - hidden) * weekColWidth, width: weekColWidth }}
                   >
                     <span
                       className="text-[9.5px] font-semibold"
@@ -2939,7 +2977,8 @@ function WeekCellInput({
             break
         }
       }}
-      className="absolute top-0 z-[5] h-full rounded-[3px] border-[1.5px] border-[var(--green-l)] bg-[var(--surface)] text-center text-[11px] outline-none"
+      // 数値入力の上下の三角ボタン（スピナー）は使わないので消す（矢印キーはセル移動に使う）。
+      className="absolute top-0 z-[5] h-full rounded-[3px] border-[1.5px] border-[var(--green-l)] bg-[var(--surface)] text-center text-[11px] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none"
       style={{ left, width: Math.max(width, 44) }}
     />
   )
