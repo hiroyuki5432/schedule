@@ -1858,7 +1858,8 @@ export function GanttGrid({
                         editable={cellEditable}
                         selected={selected}
                         mark={parentMark(model, wi)}
-                        isParent={isParent}
+                        // 子でない行はすべて「親」の見た目（子を持たない単独タスクも含む）。
+                        isParent={!isChild}
                         onMouseDown={(e) => {
                           // Left button only; Shift extends the existing range.
                           if (e.button !== 0) return
