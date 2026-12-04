@@ -100,3 +100,75 @@ def test_bulk_delete_is_recorded_in_the_sheet_history(auth_client):
     events = auth_client.get(f"/api/sheets/{sheet_id}/history").json()
     deletes = [e for e in events if e["kind"] == "delete"]
     assert len(deletes) == 2
+
+
+# ---------------------------------------------------------------------------
+# 子タスクを作るとき、親の値を引き継ぐ（列の設定 inherit_to_child）
+# ---------------------------------------------------------------------------
+def _add_col(client, sheet_id, name, type_, config=None):
+    r = client.post(
+        f"/api/sheets/{sheet_id}/columns",
+        json={"name": name, "type": type_, "config": config or {}},
+    )
+    assert r.status_code in (200, 201), r.text
+    return str(r.json()["id"])
+
+
+def test_child_inherits_only_columns_marked_to_inherit(auth_client):
+    sid = make_sheet(auth_client)
+    keep = _add_col(auth_client, sid, "案件", "text", {"inherit_to_child": True})
+    skip = _add_col(auth_client, sid, "メモ", "text")
+    parent = make_row(auth_client, sid, {keep: "A社", skip: "親だけのメモ"})
+
+    child = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
+    assert child["data"].get(keep) == "A社"
+    assert skip not in child["data"]
+
+
+def test_explicit_value_beats_inherited_and_empty_parent_value_is_not_copied(auth_client):
+    sid = make_sheet(auth_client)
+    a = _add_col(auth_client, sid, "案件", "text", {"inherit_to_child": True})
+    b = _add_col(auth_client, sid, "区分", "text", {"inherit_to_child": True})
+    parent = make_row(auth_client, sid, {a: "A社", b: ""})
+
+    child = auth_client.post(
+        f"/api/rows/{parent['id']}/children", json={"data": {a: "B社"}}
+    ).json()
+    assert child["data"][a] == "B社"
+    assert b not in child["data"]
+
+
+def test_member_column_still_inherits_by_default(auth_client, org_admin):
+    sid = make_sheet(auth_client)
+    m = _add_col(auth_client, sid, "担当", "member")
+    parent = make_row(auth_client, sid, {m: str(org_admin["admin_id"])})
+    child = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
+    assert child["data"].get(m) == str(org_admin["admin_id"])
+    # 明示的に外せる。
+    col = auth_client.get(f"/api/sheets/{sid}/columns").json()
+    cid = next(c["id"] for c in col if str(c["id"]) == m)
+    r = auth_client.patch(f"/api/columns/{cid}", json={"config": {"inherit_to_child": False}})
+    assert r.status_code == 200, r.text
+    child2 = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
+    assert m not in child2["data"]
+
+
+def test_inserting_next_to_a_child_inherits_the_same_way(auth_client):
+    """入口が違っても結果は同じ（子の前後への挿入も、親の値を引き継ぐ）。"""
+    sid = make_sheet(auth_client)
+    keep = _add_col(auth_client, sid, "案件", "text", {"inherit_to_child": True})
+    parent = make_row(auth_client, sid, {keep: "A社"})
+    child = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
+    r = auth_client.post(
+        f"/api/sheets/{sid}/rows", json={"data": {}, "insert_after_id": child["id"]}
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["parent_row_id"] == parent["id"]
+    assert r.json()["data"].get(keep) == "A社"
+
+
+def test_status_and_key_columns_are_never_inherited(auth_client):
+    sid = make_sheet(auth_client)
+    parent = make_row(auth_client, sid, {})
+    child = auth_client.post(f"/api/rows/{parent['id']}/children", json={}).json()
+    assert child["key_value"] != parent["key_value"]

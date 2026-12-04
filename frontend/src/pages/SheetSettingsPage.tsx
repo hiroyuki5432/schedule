@@ -509,6 +509,15 @@ function ColumnDetailEditor({
     },
     onError: () => toast.show('保存に失敗しました', 'error'),
   })
+  const inheritMut = useMutation({
+    mutationFn: (v: boolean) =>
+      api.updateColumn(column.id, { config: { ...(column.config ?? {}), inherit_to_child: v } }),
+    onSuccess: () => {
+      onDone()
+      toast.show('保存しました', 'success', 2000)
+    },
+    onError: () => toast.show('保存に失敗しました', 'error'),
+  })
   // 取り込みで `2025-10-18 00:00:00` のまま入ってしまった値を、あとから
   // 'YYYY-MM-DD' に揃え直す（サーバ側が type="date" の保存で正規化する）。
   const fixDates = useMutation({
@@ -519,6 +528,9 @@ function ColumnDetailEditor({
     },
     onError: () => toast.show('揃えられませんでした', 'error'),
   })
+  // 状態・参照・計算・キー（ID）の列は引き継げない（行ごとに決まる／行を区別する値）。
+  const canInherit = !column.is_key && ['text', 'number', 'date', 'dropdown', 'member'].includes(column.type)
+  const inheritOn = column.config?.inherit_to_child ?? column.type === 'member'
   const canWeeklyReset = ['text', 'number', 'date', 'dropdown'].includes(type)
 
   const dirty = name.trim() !== column.name || type !== column.type
@@ -565,6 +577,22 @@ function ColumnDetailEditor({
                   週次リセット
                   <span className="block text-[11px] text-[var(--ink3)]">
                     毎週、未入力（空）から再入力。先週分は基準週を戻すと表示されます。
+                  </span>
+                </span>
+              </label>
+            )}
+            {canInherit && (
+              <label className="flex items-start gap-2 text-[12px] text-[var(--ink2)]">
+                <input
+                  type="checkbox"
+                  checked={inheritOn}
+                  className="mt-0.5 h-4 w-4 accent-[var(--green)]"
+                  onChange={(e) => inheritMut.mutate(e.target.checked)}
+                />
+                <span>
+                  子タスクに引き継ぐ
+                  <span className="block text-[11px] text-[var(--ink3)]">
+                    子タスクを作るとき、親の値を最初から入れます（あとから変えられます。親が空のときは入れません）。
                   </span>
                 </span>
               </label>

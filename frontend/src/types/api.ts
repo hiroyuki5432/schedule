@@ -142,6 +142,8 @@ export interface ColumnConfig {
   rules?: StatusRule[]
   /** status: when true, the badge is auto-derived from the row's milestones. */
   auto_from_milestones?: boolean
+  /** 子タスクを作るとき、親の値をこの列に引き継ぐ。未設定なら担当（member）列だけ引き継ぐ。 */
+  inherit_to_child?: boolean
   /** When true, this column's value resets each week (週次リセット). */
   weekly_reset?: boolean
   /** text only: edit in a large multi-line textarea (modal) instead of a single line. */

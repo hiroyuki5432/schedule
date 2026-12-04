@@ -52,6 +52,40 @@ def _normalize_cells(db: Session, sheet_id: int, data: dict | None) -> dict:
     return out
 
 
+#: 子タスクへ引き継げる列の型。状態・参照・計算は行ごとに決まるので引き継がない。
+INHERITABLE_TYPES = ("text", "number", "date", "dropdown", "member")
+
+
+def inherits_to_child(col: Column) -> bool:
+    """この列を、子タスクの作成時に親から引き継ぐか。
+
+    列の設定 `inherit_to_child` が決める。未設定のときは「担当（member）だけ引き継ぐ」
+    （以前からの動き: 子の担当が空だと 実績入力 の一覧に出てこないため）。
+    """
+    if col.is_key or col.type not in INHERITABLE_TYPES:
+        return False
+    flag = (col.config or {}).get("inherit_to_child")
+    return bool(flag) if flag is not None else col.type == "member"
+
+
+def _with_inherited(db: Session, parent: Row, data: dict | None) -> dict:
+    """子タスクの初期値＝親の値（引き継ぐ列だけ）に、リクエストで指定された値を重ねる。
+
+    子を作る入口は2つある（親の「＋子」と、子タスクの前後への行挿入）。どちらも
+    ここを通して、同じ結果にする。親の値が空の列は引き継がない。
+    """
+    given = dict(data or {})
+    cols = db.execute(select(Column).where(Column.sheet_id == parent.sheet_id)).scalars().all()
+    for c in cols:
+        key = str(c.id)
+        if key in given or not inherits_to_child(c):
+            continue
+        v = (parent.data or {}).get(key)
+        if v is not None and v != "":
+            given[key] = v
+    return given
+
+
 def _next_key_value(db: Session, sheet: Sheet) -> str:
     """Generate the next key_value from the sheet numbering rule and advance next_seq."""
     rule = dict(sheet.numbering_rule or {})
@@ -158,7 +192,11 @@ def create_row(
         sheet_id=sheet_id,
         parent_row_id=parent.id if parent is not None else None,
         key_value=key_value,
-        data=_normalize_cells(db, sheet_id, payload.data),
+        data=_normalize_cells(
+            db,
+            sheet_id,
+            _with_inherited(db, parent, payload.data) if parent is not None else payload.data,
+        ),
         version=1,
         created_by=user.id,
         updated_by=user.id,
@@ -209,7 +247,7 @@ def create_child_row(
         sheet_id=parent.sheet_id,
         parent_row_id=parent.id,
         key_value=key_value,
-        data=_normalize_cells(db, parent.sheet_id, payload.data),
+        data=_normalize_cells(db, parent.sheet_id, _with_inherited(db, parent, payload.data)),
         version=1,
         created_by=user.id,
         updated_by=user.id,

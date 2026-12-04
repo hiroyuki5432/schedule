@@ -648,14 +648,9 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
   }
 
   function addChild(parentRow: Row) {
-    // Inherit the parent's assignee so the subtask appears in that member's
-    // 実績入力 picker right away (実績も入れれるように).
-    const memberCol = grid.columns.find((c) => c.type === 'member')
-    const data: Record<string, CellValue> = {}
-    if (memberCol && parentRow.data[memberCol.id] != null)
-      data[memberCol.id] = parentRow.data[memberCol.id]
+    // 親から引き継ぐ列（担当など）はサーバが入れる（列の設定「子タスクに引き継ぐ」）。
     api
-      .createChildRow(parentRow.id, { data })
+      .createChildRow(parentRow.id, { data: {} })
       .then((r) => {
         setNewRowIds((prev) => [...prev, String(r.id)])
         return qc.invalidateQueries({ queryKey: ['sheet', sheetId] })
@@ -682,17 +677,10 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
 
   /** 行の上／下に挿入（要望: Excel の「行の挿入」）。子タスクの隣なら同じ親の子になる。 */
   function insertRow(anchor: Row, where: 'above' | 'below') {
-    // 子タスクとして入るときは、親の担当を引き継ぐ（子タスクの追加と同じ）。
-    const memberCol = grid.columns.find((c) => c.type === 'member')
-    const parent = anchor.parent_row_id
-      ? grid.rows.find((r) => String(r.row.id) === String(anchor.parent_row_id))?.row
-      : null
-    const data: Record<string, CellValue> = {}
-    if (parent && memberCol && parent.data[memberCol.id] != null)
-      data[memberCol.id] = parent.data[memberCol.id]
+    // 子タスクとして入るときの親からの引き継ぎも、サーバが入れる（子タスクの追加と同じ）。
     api
       .createRow(sheetId, {
-        data,
+        data: {},
         ...(where === 'above'
           ? { insert_before_id: String(anchor.id) }
           : { insert_after_id: String(anchor.id) }),
