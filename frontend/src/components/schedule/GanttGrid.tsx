@@ -1858,6 +1858,7 @@ export function GanttGrid({
                         editable={cellEditable}
                         selected={selected}
                         mark={parentMark(model, wi)}
+                        isParent={isParent}
                         onMouseDown={(e) => {
                           // Left button only; Shift extends the existing range.
                           if (e.button !== 0) return
@@ -2734,6 +2735,8 @@ interface WeekCellViewProps {
   selected: boolean
   /** 親の列の印（未割当・見積超過）。 */
   mark?: CellMark
+  /** 子を持つ親タスクの行。色を濃く・数字を太く大きくして子と見分ける。 */
+  isParent?: boolean
   onMouseDown: (e: React.MouseEvent) => void
   onMouseUp: () => void
   onHover: (e: React.MouseEvent) => void
@@ -2751,6 +2754,7 @@ function WeekCellView({
   editable,
   selected,
   mark,
+  isParent,
   onMouseDown,
   onMouseUp,
   onHover,
@@ -2760,7 +2764,9 @@ function WeekCellView({
   const actual = cell?.actual ?? 0
   // Show the cell (phase fill + numbers) whenever it has any plan or actual.
   const colored = !!(cell && (planned > 0 || actual > 0) && cell.color)
-  const plannedColor = cell?.changed && live ? 'var(--accent)' : '#8a8778'
+  const plannedColor = cell?.changed && live ? 'var(--accent)' : isParent ? '#5c5a4c' : '#8a8778'
+  // 親は工程色を黒寄りに濃くして、子の薄い色と並べても見分けがつくようにする。
+  const fill = colored ? (isParent ? `color-mix(in srgb, ${cell!.color} 78%, #2a2a22)` : cell!.color) : undefined
   // Whole hours in the cell; the hover tooltip still shows the exact value.
   const fmt = fmtHours
 
@@ -2772,7 +2778,7 @@ function WeekCellView({
         monthStart && 'shadow-[inset_1px_0_0_var(--line2)]',
         editable && !colored && 'hover:bg-[var(--line2)]',
       )}
-      style={{ left, width, background: colored ? cell!.color : undefined }}
+      style={{ left, width, background: fill }}
       data-week={weekIso}
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
@@ -2802,8 +2808,11 @@ function WeekCellView({
           {/* top = 予定 (planned) */}
           {planned > 0 && (
             <span
-              className="text-[9px]"
-              style={{ color: plannedColor, fontWeight: cell?.changed && live ? 700 : 500 }}
+              className={isParent ? 'text-[10.5px]' : 'text-[9px]'}
+              style={{
+                color: plannedColor,
+                fontWeight: isParent || (cell?.changed && live) ? 700 : 500,
+              }}
             >
               {fmt(planned)}
             </span>
@@ -2814,7 +2823,10 @@ function WeekCellView({
           )}
           {/* bottom = 実績 (actual) */}
           {actual > 0 && (
-            <span className="text-[9.5px] font-semibold" style={{ color: '#33322c' }}>
+            <span
+              className={isParent ? 'text-[11px] font-bold' : 'text-[9.5px] font-semibold'}
+              style={{ color: '#33322c' }}
+            >
               {fmt(actual)}
             </span>
           )}
