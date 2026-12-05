@@ -35,6 +35,9 @@ const COLW_KEY = 'gantt.colWidths'
  *  shared between the schedule and the table just like the rest. */
 export const ID_COL_KEY = '__id__'
 
+/** 幅の保存キー: 左端の「選択（チェック）＋レコードを開く」の列（テーブル型シート）。 */
+export const OPEN_COL_KEY = '__open__'
+
 /** Fallback width by type, used before content is measured. */
 export function defaultColWidth(c: Column): number {
   switch (c.type) {

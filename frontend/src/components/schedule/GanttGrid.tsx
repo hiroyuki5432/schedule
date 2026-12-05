@@ -910,6 +910,50 @@ export function GanttGrid({
     [dragId, displayRows, rowIndexById],
   )
 
+  /** Ctrl+↑／↓: 選んでいる行を1つ上／下へ（親は子ごと、子は同じ親の中だけ）。
+   *  動かしたら true（キーは処理済み）。 */
+  const moveByKey = (e: React.KeyboardEvent): boolean => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false
+    const t = e.target as HTMLElement
+    if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return false
+    const s = range.sel
+    if (!s || !onMoveRow) return false
+    e.preventDefault()
+    if (!editable) {
+      toast.show('基準週（過去の計画）の表示中は並べ替えられません', 'warn', 4000)
+      return true
+    }
+    if (sort) {
+      toast.show('列で並べ替え中は、行を動かせません（並べ替えを解除してください）', 'warn', 4000)
+      return true
+    }
+    if (s.anchor.rowId !== s.focus.rowId) {
+      toast.show('行を動かすときは、1行だけ選んでください', 'warn', 4000)
+      return true
+    }
+    const di = rowIndexById.get(s.focus.rowId)
+    if (di == null) return true
+    const D = displayRows[di]
+    const up = e.key === 'ArrowUp'
+    let target: ScheduleRowModel | undefined
+    if (D.depth === 0) {
+      // 隣の最上位の行（子は飛ばす。親は子ごと動くので、相手のかたまりをまたぐ）。
+      for (let i = di + (up ? -1 : 1); i >= 0 && i < displayRows.length; i += up ? -1 : 1) {
+        if (displayRows[i].depth === 0) {
+          target = displayRows[i]
+          break
+        }
+      }
+    } else {
+      const n = displayRows[di + (up ? -1 : 1)]
+      if (n && n.depth === 1 && n.parentRowId === D.parentRowId) target = n
+    }
+    if (target) onMoveRow(D.row, String(target.row.id), up ? 'before' : 'after')
+    else toast.show(up ? 'これより上へは動かせません' : 'これより下へは動かせません', 'info', 2000)
+    return true
+  }
+
   /** Clear every editable cell in the selection (Delete/Backspace). */
   const clearSelection = useCallback(() => {
     if (!selRect || !editable) return
@@ -1468,6 +1512,7 @@ export function GanttGrid({
         role="grid"
         aria-label="週次工数グリッド"
         onKeyDown={(e) => {
+          if (moveByKey(e)) return
           if (range.sel && range.onKeyDown(e)) return
           handleKeyDown(e)
         }}

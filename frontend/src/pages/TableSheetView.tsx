@@ -21,7 +21,7 @@ import { buildColFilterOptions, filterKindOf, matchColFilter } from '@/lib/colFi
 import type { ColFilter, ColFilterOptions } from '@/lib/colFilter'
 import { isComputed } from '@/lib/computed'
 import { cn, normalizeDateForSort } from '@/lib/format'
-import { ID_COL_KEY, defaultColWidth, fitWidth, useColumnWidths } from '@/lib/colWidth'
+import { ID_COL_KEY, OPEN_COL_KEY, defaultColWidth, fitWidth, useColumnWidths } from '@/lib/colWidth'
 import { usePersistentState } from '@/hooks/usePersistentState'
 import { toast } from '@/lib/toast'
 import { ExpandIcon, FilterIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
@@ -58,6 +58,9 @@ const SH_RIGHT = 'shadow-[inset_-1px_0_0_var(--line)]'
 const SH_BOTH = 'shadow-[inset_0_-1px_0_var(--line),inset_-1px_0_0_var(--line)]'
 /** Width of the fixed leading columns (選択 + 開く / ID), matching <colgroup>. */
 const OPEN_W = 78
+/** この列は、チェックと「開く」ボタンの片方が入る幅より狭くしない／広げすぎない。 */
+const OPEN_W_MIN = 40
+const OPEN_W_MAX = 160
 // Default only — the ID header has a drag handle like every other column, with
 // the override kept in the shared width map under ID_COL_KEY.
 const ID_W_DEFAULT = 120
@@ -334,10 +337,11 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
   const { colW, startResize, resetWidth } = useColumnWidths()
   const cw = (c: Column) => colW[c.id] ?? fitWidths.get(c.id) ?? defaultColWidth(c)
   const idW = colW[ID_COL_KEY] ?? ID_W_DEFAULT
+  const openW = Math.max(OPEN_W_MIN, Math.min(OPEN_W_MAX, colW[OPEN_COL_KEY] ?? OPEN_W))
   /** Total table width: 開く + ID + every attribute column + the trailing 削除
    *  column. Handed to the <table> so `table-fixed` treats the <colgroup> as
    *  authoritative (see the note at the table). */
-  const tableW = OPEN_W + idW + columns.reduce((s, c) => s + cw(c), 0) + 48
+  const tableW = openW + idW + columns.reduce((s, c) => s + cw(c), 0) + 48
 
   // Frozen columns (表示固定), same model as the schedule: 開く＋ID are always
   // frozen, then the sheet's 「左端に固定する列」 count, with a 通常／最小 toggle.
@@ -352,14 +356,14 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
   /** Left offset (px) of each frozen attribute column. */
   const pinLefts = useMemo(() => {
     const out: number[] = []
-    let x = OPEN_W + idW
+    let x = openW + idW
     for (let i = 0; i < pinnedCount; i++) {
       out.push(x)
       x += cw(columns[i])
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columns, pinnedCount, colW, fitWidths, idW])
+  }, [columns, pinnedCount, colW, fitWidths, idW, openW])
   /** Frozen columns are the ID pair plus `pinnedCount` attributes; the last one
    *  carries the separating edge. */
   const isPinned = (i: number) => i < pinnedCount
@@ -854,7 +858,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
               style={{ width: tableW }}
             >
               <colgroup>
-                <col style={{ width: OPEN_W }} />
+                <col style={{ width: openW }} />
                 <col style={{ width: idW }} />
                 {columns.map((c) => (
                   <col key={c.id} style={{ width: cw(c) }} />
@@ -865,7 +869,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                   because a <tr>'s own border does not paint while stuck. */}
               <thead>
                 <tr className="text-left text-[var(--ink3)]">
-                  <th className={cn(TH_PIN, SH_BOTTOM, 'px-1.5')} style={{ left: 0 }}>
+                  <th className={cn(TH_PIN, SH_BOTTOM, 'relative px-1.5')} style={{ left: 0 }}>
                     {/* いま見えている（＝絞り込み後の）行だけを全選択する。隠れている
                         行まで巻き込むと、絞り込んで削除したつもりが全消しになる。 */}
                     <input
@@ -885,6 +889,12 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                       }
                       className="h-3.5 w-3.5 accent-[var(--green)]"
                     />
+                    <span
+                      onMouseDown={(e) => startResize(e, OPEN_COL_KEY, openW)}
+                      onDoubleClick={() => resetWidth(OPEN_COL_KEY)}
+                      title="ドラッグで列幅を変更（ダブルクリックで既定に戻す）"
+                      className="absolute right-0 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-[var(--green-l)]/40"
+                    />
                   </th>
                   <th
                     className={cn(
@@ -892,7 +902,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                       pinnedCount === 0 ? SH_BOTH : SH_BOTTOM,
                       'relative px-3 font-medium',
                     )}
-                    style={{ left: OPEN_W }}
+                    style={{ left: openW }}
                   >
                     <SortHeader
                       label="ID"
@@ -958,6 +968,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
                     <TableRowView
                       key={row.id}
                       rowIndex={v.index}
+                      openW={openW}
                       cellState={touched ? range.cellState : null}
                       cellProps={range.cellProps}
                       fillHandleProps={range.fillHandleProps}
@@ -1084,6 +1095,7 @@ export function TableSheetView({ sheetId, sheetName }: Props) {
  *  it receives is stable (useCallback in the parent), so the memo actually holds. */
 const TableRowView = memo(function TableRowView({
   rowIndex,
+  openW,
   cellState,
   cellProps,
   fillHandleProps,
@@ -1108,6 +1120,8 @@ const TableRowView = memo(function TableRowView({
   onDelete,
 }: {
   rowIndex: number
+  /** 左端の（選択＋開く）列の幅。右隣のID列を貼り付ける位置に使う。 */
+  openW: number
   /** 選択範囲にかかる行だけ渡ってくる（それ以外は null）。 */
   cellState: ReturnType<typeof useCellRange>['cellState'] | null
   cellProps: ReturnType<typeof useCellRange>['cellProps']
@@ -1190,7 +1204,7 @@ const TableRowView = memo(function TableRowView({
               pinnedCount === 0 && SH_RIGHT,
               'px-1 py-1',
             )}
-            style={{ left: OPEN_W, ...selectionStyle(st) }}
+            style={{ left: openW, ...selectionStyle(st) }}
           >
             <div className="relative h-full">
               <IdCell row={row} onSave={(v) => onSaveKey(row, v)} />
