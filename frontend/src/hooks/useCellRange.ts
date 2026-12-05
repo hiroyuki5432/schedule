@@ -20,6 +20,7 @@ import type { RefObject } from 'react'
 import { fillSeries, parseTsv, toTsv } from '@/lib/cellRange'
 import type { ParseResult } from '@/lib/cellRange'
 import { toast } from '@/lib/toast'
+import { fmtISO } from '@/lib/dates'
 import type { CellValue } from '@/types/api'
 
 export interface CellAddr {
@@ -59,6 +60,8 @@ export interface CellRangeOptions {
   parse: (colKey: string, text: string) => ParseResult
   /** 'series' なら数値・日付・末尾の数字を続ける。'copy' は繰り返すだけ。 */
   fillMode: (colKey: string) => 'series' | 'copy'
+  /** 日付列か（Ctrl+; で今日を入れる対象）。 */
+  isDateCol?: (colKey: string) => boolean
   /** 打った文字で編集を始められる列か（文字・数値）。 */
   seedable: (colKey: string) => boolean
   /** まとめて書き込む。label は取り消しの表示に使う。 */
@@ -247,6 +250,36 @@ export function useCellRange(o: CellRangeOptions) {
       }
     }
     commit(edits, skipped, `${edits.length}セルを空に`, '空にしました')
+  }, [commit])
+
+  /** 範囲の日付列のセルに今日の日付を入れる（Ctrl+;）。日付列でないセルは対象外。 */
+  const setToday = useCallback(() => {
+    const r = rectRef.current
+    const o2 = optsRef.current
+    if (!r || !o2.isDateCol) return
+    const today = fmtISO(new Date())
+    const edits: CellEdit[] = []
+    const skipped: string[] = []
+    let dateCols = 0
+    for (let ci = r.c0; ci <= r.c1; ci++) {
+      const colKey = o2.colKeys[ci]
+      if (!o2.isDateCol(colKey)) continue
+      dateCols++
+      const ro = o2.readonlyReason(colKey)
+      for (let ri = r.r0; ri <= r.r1; ri++) {
+        if (ro) {
+          skipped.push(ro)
+          continue
+        }
+        const rowId = o2.rowIds[ri]
+        edits.push({ rowId, colKey, before: o2.getValue(rowId, colKey), after: today })
+      }
+    }
+    if (dateCols === 0) {
+      toast.show('今日の日付を入れられるのは日付の列だけです', 'info', 3000)
+      return
+    }
+    commit(edits, skipped, '今日の日付を入力', '今日の日付にしました')
   }, [commit])
 
   /** 範囲の先頭行を、範囲の残りの行へコピー（Ctrl+D）。 */
@@ -482,6 +515,11 @@ export function useCellRange(o: CellRangeOptions) {
         fillDownCopy()
         return true
       }
+      if (ctrl && !e.altKey && e.key === ';') {
+        e.preventDefault()
+        setToday()
+        return true
+      }
       if (ctrl || e.altKey) return false
       switch (e.key) {
         case 'ArrowUp':
@@ -524,7 +562,7 @@ export function useCellRange(o: CellRangeOptions) {
       }
       return false
     },
-    [fillDownCopy, move, clearCells, openEditor],
+    [fillDownCopy, setToday, move, clearCells, openEditor],
   )
 
   const onCopy = useCallback((e: React.ClipboardEvent): boolean => {

@@ -687,6 +687,7 @@ export function GanttGrid({
       const t = colByKey.get(colKey)?.type
       return t === 'number' || t === 'date' || t === 'text' ? 'series' : 'copy'
     },
+    isDateCol: (colKey) => colByKey.get(colKey)?.type === 'date',
     seedable: (colKey) => {
       const c = colByKey.get(colKey)
       return !!c && (c.type === 'number' || (c.type === 'text' && !c.config?.multiline))

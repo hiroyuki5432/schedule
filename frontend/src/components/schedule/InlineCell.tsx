@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { deriveStatus, literalStatusBadge, statusOptions } from '@/lib/status'
 import { isComputed } from '@/lib/computed'
-import { dateCellText } from '@/lib/dates'
+import { dateCellText, fmtISO } from '@/lib/dates'
 import { cn } from '@/lib/format'
 import type { CellValue, Column, Member, Row } from '@/types/api'
 
@@ -455,7 +455,12 @@ function TextCellInput({
     ref.current?.focus()
     ref.current?.select()
   }, [])
-  return (
+  const isDate = type === 'date'
+  const commitToday = () => {
+    doneRef.current = true
+    onCommit(fmtISO(new Date()))
+  }
+  const input = (
     <input
       ref={ref}
       type={type}
@@ -467,6 +472,12 @@ function TextCellInput({
         onCommit(val.trim())
       }}
       onKeyDown={(e) => {
+        // Ctrl+; … 今日の日付にして確定（日付列だけ）。
+        if (isDate && (e.ctrlKey || e.metaKey) && e.key === ';') {
+          e.preventDefault()
+          commitToday()
+          return
+        }
         if (e.key === 'Enter') {
           // 変換中（日本語入力の確定の Enter）は確定にしない。
           if (e.nativeEvent.isComposing) return
@@ -483,7 +494,25 @@ function TextCellInput({
         'box-border h-full w-full min-w-0 rounded border border-[var(--green-l)] bg-[var(--surface)] text-[12.5px] outline-none',
         pad,
         className,
+        isDate && 'pr-14',
       )}
     />
+  )
+  if (!isDate) return input
+  return (
+    <div className="relative h-full w-full min-w-0">
+      {input}
+      {/* 入力欄の blur で確定されないよう、マウスを押した時点でフォーカスを奪わせない。 */}
+      <button
+        type="button"
+        tabIndex={-1}
+        title="今日の日付にする（Ctrl+;）"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={commitToday}
+        className="absolute right-6 top-1/2 -translate-y-1/2 rounded bg-[var(--line2)] px-1 text-[10.5px] leading-4 text-[var(--ink2)] hover:bg-[var(--green-l)] hover:text-white"
+      >
+        今日
+      </button>
+    </div>
   )
 }
