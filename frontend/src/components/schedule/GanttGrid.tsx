@@ -2969,7 +2969,8 @@ function WeekCellView({
   return (
     <div
       className={cn(
-        'group/cell absolute top-0 flex h-full flex-col items-center justify-center leading-none',
+        // select-none: マウスで範囲選択したとき、数字が青く反転（文字選択）しないように。
+        'group/cell absolute top-0 flex h-full select-none flex-col items-center justify-center leading-none',
         editable && 'cursor-pointer hover:shadow-[inset_0_0_0_1.5px_var(--green-l)]',
         monthStart && 'shadow-[inset_1px_0_0_var(--line2)]',
         editable && !colored && 'hover:bg-[var(--line2)]',
