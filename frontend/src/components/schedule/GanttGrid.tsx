@@ -1757,6 +1757,29 @@ export function GanttGrid({
                     boxShadow: isFocus ? 'inset 3px 0 0 var(--green)' : undefined,
                   }}
                 >
+                  {/* 並べ替えのつまみは、ID 列が狭くても隠れないよう、ID の枠（overflow-hidden）の外の左端に置く。 */}
+                  {canReorder && (
+                  <span
+                    draggable
+                    role="button"
+                    aria-label="ドラッグして行を並べ替え"
+                    title="ドラッグして並べ替え（親は子ごと動きます）"
+                    onDragStart={(e) => {
+                      setDragId(String(model.row.id))
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', String(model.row.id))
+                      const cell = e.currentTarget.closest('[data-pinned-attrs]')
+                      if (cell) e.dataTransfer.setDragImage(cell, 12, 12)
+                    }}
+                    onDragEnd={() => {
+                      setDragId(null)
+                      setDrop(null)
+                    }}
+                    className="absolute left-0 top-1/2 z-10 hidden h-5 w-3.5 -translate-y-1/2 cursor-grab items-center justify-center rounded-r border border-l-0 border-[var(--line2)] bg-[var(--surface)] text-[12px] leading-none text-[var(--ink3)] shadow-sm hover:bg-[var(--line2)] hover:text-[var(--ink)] active:cursor-grabbing group-focus-within/row:flex group-hover/row:flex"
+                  >
+                    ⠿
+                  </span>
+                  )}
                   <div
                     {...range.cellProps(String(model.row.id), ID_CELL)}
                     {...noteHoverProps(notes?.get(noteKey(model.row.id, ID_CELL)))}
@@ -1825,28 +1848,6 @@ export function GanttGrid({
                         「E2…」まで削られていた。重ねて出すので ID の幅を使わない。 */}
                     <div className="absolute right-0.5 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
                       {depBadge('')}
-                      {canReorder && (
-                        <span
-                          draggable
-                          role="button"
-                          aria-label="ドラッグして行を並べ替え"
-                          title="ドラッグして並べ替え（親は子ごと動きます）"
-                          onDragStart={(e) => {
-                            setDragId(String(model.row.id))
-                            e.dataTransfer.effectAllowed = 'move'
-                            e.dataTransfer.setData('text/plain', String(model.row.id))
-                            const cell = e.currentTarget.closest('[data-pinned-attrs]')
-                            if (cell) e.dataTransfer.setDragImage(cell, 12, 12)
-                          }}
-                          onDragEnd={() => {
-                            setDragId(null)
-                            setDrop(null)
-                          }}
-                          className="flex h-5 w-4 flex-shrink-0 cursor-grab items-center justify-center rounded text-[12px] leading-none text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)] active:cursor-grabbing"
-                        >
-                          ⠿
-                        </span>
-                      )}
                       <button
                         type="button"
                         title="このタスクを開く（全項目の編集・変更履歴）"
