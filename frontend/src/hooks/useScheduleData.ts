@@ -251,6 +251,11 @@ function aggregateRowToMonths(g: RowGantt, cols: MonthCol[]): RowGantt {
       if (c.changed) changed = true
     }
     if (hours <= 0 && !marker && !markerActual) return null
+    // 週の値を足すと 74.99999999 のような誤差が出るので 0.01 単位に丸める。
+    const r2 = (x: number) => Math.round(x * 100) / 100
+    hours = r2(hours)
+    planned = r2(planned)
+    actual = r2(actual)
     return {
       hours,
       color,

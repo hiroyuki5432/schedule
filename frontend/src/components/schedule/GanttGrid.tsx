@@ -68,6 +68,7 @@ type SummaryDescriptor = (typeof SUMMARY_COLS)[number]
 
 /** Round to 1 decimal for compact hour totals. */
 const round1 = (x: number) => Math.round(x * 10) / 10
+const round2 = (x: number) => Math.round(x * 100) / 100
 
 /** Human delay text from an actual−planned day count (+ = late). */
 function delayText(delay: number | null): string {
@@ -297,6 +298,9 @@ interface Props {
   onSetBreakdown?: (row: Row, until: string | null) => void
   /** 右クリックに出す確定の候補（今月・来月）。 */
   breakdownChoices?: Array<{ label: string; until: string }>
+  /** 列（週／月）ごとの稼働上限 h（人数×稼働日×1日の時間）。未設定なら出さない。
+   *  週計がこれを超えたら、フッターに「+◯h」を赤で出す。 */
+  capacity?: number[]
 }
 
 interface EditingCell {
@@ -350,6 +354,7 @@ export function GanttGrid({
   onAddRow,
   onSetBreakdown,
   breakdownChoices,
+  capacity,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const didScrollRef = useRef(false)
@@ -747,7 +752,7 @@ export function GanttGrid({
       if (!cell) return null
       const past = wi < lineIndex && live
       const v = past ? cell.actual : cell.planned
-      return v ? round1(v) : null
+      return v ? round2(v) : null
     },
     [lineIndex, live],
   )
@@ -767,7 +772,7 @@ export function GanttGrid({
           weekStart: fmtISO(weeks[wi]),
           field: 'estimate_hours',
           value,
-          prev: est ? round1(est) : null,
+          prev: est ? round2(est) : null,
         }
       }
       const field = past ? 'actual_hours' : 'planned_hours'
@@ -778,7 +783,7 @@ export function GanttGrid({
         weekStart: fmtISO(weeks[wi]),
         field,
         value,
-        prev: shown ? round1(shown) : null,
+        prev: shown ? round2(shown) : null,
       }
     },
     [weeks, lineIndex, live],
@@ -829,30 +834,17 @@ export function GanttGrid({
         setEditing(null)
         return
       }
-      const stepRow = dir === 'down' ? 1 : dir === 'up' ? -1 : 0
-      const stepCol = dir === 'right' ? 1 : dir === 'left' ? -1 : 0
-      let r = curIdx
-      let w = from.wi
-      // Guard against runaway loops; the grid is finite anyway.
-      for (let guard = 0; guard < 100000; guard++) {
-        r += stepRow
-        w += stepCol
-        if (r < 0 || r >= displayRows.length || w < 0 || w >= weeks.length) break
-        const m = displayRows[r]
-        if (isCellEditable(m, w)) {
-          setEditing({ rowId: m.row.id, wi: w })
-          setSel({
-            anchor: { rowId: String(m.row.id), wi: w },
-            focus: { rowId: String(m.row.id), wi: w },
-          })
-          ensureWeekVisible(w)
-          rowVirt.scrollToIndex(r)
-          return
-        }
-      }
+      // Excel と同じ: 入力を確定したら、隣のセルを「選択」するだけ（編集モードには
+      // 入らない）。続けて数字を打てば編集、矢印ならそのまま移動。端では動かない。
+      const r = Math.max(0, Math.min(displayRows.length - 1, curIdx + (dir === 'down' ? 1 : dir === 'up' ? -1 : 0)))
+      const w = Math.max(0, Math.min(weeks.length - 1, from.wi + (dir === 'right' ? 1 : dir === 'left' ? -1 : 0)))
+      const ref: CellRef = { rowId: String(displayRows[r].row.id), wi: w }
       setEditing(null)
+      setSel({ anchor: ref, focus: ref })
+      ensureWeekVisible(w)
+      rowVirt.scrollToIndex(r)
     },
-    [rowIndexById, displayRows, weeks.length, isCellEditable, ensureWeekVisible, rowVirt],
+    [rowIndexById, displayRows, weeks.length, ensureWeekVisible, rowVirt],
   )
 
   // ---- 行のドラッグ並べ替え -------------------------------------------------
@@ -1206,6 +1198,34 @@ export function GanttGrid({
       onBulkSaveWeeks,
     ],
   )
+
+  // 編集欄を閉じると（確定・Esc）フォーカスが失われ、続けて矢印キーを押しても
+  // グリッドに届かない。何も掴んでいなければグリッドへ戻す。
+  useEffect(() => {
+    if (editing) return
+    const el = scrollRef.current
+    if (!el) return
+    const a = document.activeElement
+    if (!a || a === document.body) el.focus({ preventScroll: true })
+  }, [editing])
+
+  // 選んだ範囲の合計（Excel のステータスバーと同じ。画面に出ている数字の合計）。
+  const selSum = useMemo(() => {
+    if (!selRect || selCount < 2) return null
+    let sum = 0
+    let n = 0
+    for (let r = selRect.r0; r <= selRect.r1; r++) {
+      const m = displayRows[r]
+      if (!m) continue
+      for (let w = selRect.w0; w <= selRect.w1; w++) {
+        const v = shownValue(m, w)
+        if (v == null) continue
+        sum += v
+        n++
+      }
+    }
+    return { sum: round2(sum), n }
+  }, [selRect, selCount, displayRows, shownValue])
 
   const rangeClearRef = useRef(range.clear)
   rangeClearRef.current = range.clear
@@ -1645,7 +1665,8 @@ export function GanttGrid({
             const isChild = model.depth === 1
             // 親タスク（子を持つ行）は地色を少し濃く、子タスクは通常の色のまま
             // 字下げ＋「└」で見分ける。
-            const isParent = !isChild && model.hasChildren
+            // 子を持たない単独タスクも同じ（週セルの見た目と合わせる）。
+            const isParent = !isChild
             // 先行タスクの件数・逆ザヤ（⚠）。無いときは出さない。行にマウスを載せると
             // 操作ボタンの重ねが出るので、そのときは重ねの中（先頭）に同じものを出す
             // （重ねの下に隠れて警告が読めなくなるため）。
@@ -2011,7 +2032,9 @@ export function GanttGrid({
                       editing?.rowId === model.row.id && editing.wi === wi
                     if (isEditing) {
                       const past = wi < lineIndex && live
-                      const current = past ? cell?.actual ?? 0 : cell?.planned ?? 0
+                      // 週を足し合わせた月の値は 74.99999999 のような浮動小数の誤差を持つ
+                      // ので、編集欄には 0.01 単位に丸めて出す（75 が 74.9999 に見える）。
+                      const current = round2(past ? cell?.actual ?? 0 : cell?.planned ?? 0)
                       return (
                         <WeekCellInput
                           key={wi}
@@ -2058,12 +2081,10 @@ export function GanttGrid({
                           if (e.button !== 0) return
                           beginCellDrag(model, wi, e.shiftKey)
                         }}
-                        onMouseUp={() => {
-                          // A press-and-release without movement is a plain
-                          // click: keep the long-standing click-to-edit.
-                          if (dragRef.current && !dragRef.current.moved && cellEditable) {
-                            setEditing({ rowId: model.row.id, wi })
-                          }
+                        // クリックは「選択」だけ（Excel と同じ）。編集に入るのは
+                        // ダブルクリック・Enter・F2・数字キー。矢印キーはセル移動。
+                        onDoubleClick={() => {
+                          if (cellEditable) setEditing({ rowId: model.row.id, wi })
                         }}
                         onHover={(e) => {
                           const drag = dragRef.current
@@ -2282,8 +2303,12 @@ export function GanttGrid({
                 // Single line: past weeks (今日より前) show 実績, this week onward
                 // (今週以降) shows 予定. Rounded to a whole number.
                 const past = wi < lineIndex
-                const val = Math.round(past ? footTotals.actual[wi] : footTotals.planned[wi])
+                const exact = past ? footTotals.actual[wi] : footTotals.planned[wi]
+                const val = Math.round(exact)
                 if (val <= 0) return null
+                // 稼働上限（人数×稼働日×1日の時間）を超えた分。0.5h 未満は出さない。
+                const cap = capacity?.[wi]
+                const over = cap != null ? Math.round(exact - cap) : 0
                 return (
                   <div
                     key={wi}
@@ -2292,13 +2317,24 @@ export function GanttGrid({
                       monthStart[wi] && 'shadow-[inset_1px_0_0_var(--line2)]',
                     )}
                     style={{ left: (wi - hidden) * weekColWidth, width: weekColWidth }}
+                    title={
+                      cap != null
+                        ? `${round1(exact)}h ／ 稼働上限 ${round1(cap)}h` +
+                          (over > 0 ? `（${over}h 超過）` : `（残り ${Math.round(cap - exact)}h）`)
+                        : undefined
+                    }
                   >
-                    <span
-                      className="text-[9.5px] font-semibold"
-                      style={{ color: past ? '#33322c' : '#8a8778' }}
-                    >
-                      {val}
-                    </span>
+                    <div className="flex flex-col items-center gap-[2px]">
+                      <span
+                        className="text-[9.5px] font-semibold"
+                        style={{ color: over > 0 ? '#A8442B' : past ? '#33322c' : '#8a8778' }}
+                      >
+                        {val}
+                      </span>
+                      {over > 0 && (
+                        <span className="text-[8.5px] font-bold text-[#A8442B]">+{over}</span>
+                      )}
+                    </div>
                   </div>
                 )
               })}
@@ -2306,6 +2342,18 @@ export function GanttGrid({
           </div>
         </div>
       </div>
+
+      {selSum && (
+        <div
+          className="pointer-events-none absolute bottom-[40px] right-4 z-[45] rounded-lg bg-[var(--ink)] px-3 py-1.5 text-[12px] font-medium text-white shadow-lg"
+          title="選んだセルに出ている数字の合計（過去週=実績、今週以降=予定）。親の行は子の合算なので、親と子を一緒に選ぶと二重に入ります。"
+        >
+          合計 {selSum.sum}h
+          <span className="ml-2 text-[11px] font-normal opacity-75">
+            {selCount}セル（入力あり {selSum.n}）
+          </span>
+        </div>
+      )}
 
       {settingsColId && (
         <ColumnSettingsModal
@@ -2934,7 +2982,7 @@ interface WeekCellViewProps {
   /** 子を持つ親タスクの行。色を濃く・数字を太く大きくして子と見分ける。 */
   isParent?: boolean
   onMouseDown: (e: React.MouseEvent) => void
-  onMouseUp: () => void
+  onDoubleClick: () => void
   onHover: (e: React.MouseEvent) => void
   onLeave: () => void
 }
@@ -2952,7 +3000,7 @@ function WeekCellView({
   mark,
   isParent,
   onMouseDown,
-  onMouseUp,
+  onDoubleClick,
   onHover,
   onLeave,
 }: WeekCellViewProps) {
@@ -2978,7 +3026,7 @@ function WeekCellView({
       style={{ left, width, background: fill }}
       data-week={weekIso}
       onMouseDown={onMouseDown}
-      onMouseUp={onMouseUp}
+      onDoubleClick={onDoubleClick}
       onMouseMove={onHover}
       onMouseLeave={onLeave}
     >

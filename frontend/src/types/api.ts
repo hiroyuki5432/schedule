@@ -87,6 +87,9 @@ export interface SheetSettings {
   /** Columns that make up a task's display text in 実績入力 / みんなの入力一覧.
    *  Entries are column ids or '__id__' (the task ID). Unset = ID＋件名. */
   worklog_task_columns?: string[]
+  /** 稼働上限: 人数 × 稼働日 × 1日の時間。週計がこれを超えたら超過分を出す。 */
+  capacity_people?: number
+  capacity_hours_per_day?: number
   [k: string]: unknown
 }
 

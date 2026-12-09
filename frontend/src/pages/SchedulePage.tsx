@@ -3,7 +3,7 @@ import { usePersistentState } from '@/hooks/usePersistentState'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMembers, useOrg, useWeekStartWeekday } from '@/hooks/useSheets'
-import { splitByBusinessDays } from '@/lib/effortSplit'
+import { splitByBusinessDays, weekBusinessDays } from '@/lib/effortSplit'
 import { periodForDate } from '@/lib/period'
 import { useScheduleData } from '@/hooks/useScheduleData'
 import type { ViewMode } from '@/hooks/useScheduleData'
@@ -322,6 +322,18 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
 
   const orgClosing = useOrg().data?.settings?.closing
   const orgHolidays = orgClosing?.holidays
+  // 稼働上限（列ごと）。人数 × 稼働日 × 1日の時間。シート設定で人数を入れたときだけ。
+  const capacityPeople = Number(sheetSettings?.capacity_people)
+  const capacityHpd = Number(sheetSettings?.capacity_hours_per_day) || 9
+  const capacity = useMemo(() => {
+    if (!(capacityPeople > 0)) return undefined
+    return grid.weeks.map((d) => {
+      const iso = fmtISO(d)
+      const keys = viewMode === 'month' && grid.monthWeeks ? grid.monthWeeks.get(iso) ?? [iso] : [iso]
+      const days = keys.reduce((a, ws) => a + weekBusinessDays(ws, orgHolidays), 0)
+      return capacityPeople * days * capacityHpd
+    })
+  }, [capacityPeople, capacityHpd, grid.weeks, grid.monthWeeks, viewMode, orgHolidays])
 
   /** 親タスクの右クリックに出す「◯月まで内訳を確定」の候補（今月・来月。締め日の期間で）。 */
   const breakdownChoices = useMemo(() => {
@@ -1060,6 +1072,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             weekColWidth={colW}
             hidePast={hidePast}
             viewMode={viewMode}
+            capacity={capacity}
             editable={live}
             pinnedCount={pinnedCount}
             showDepLines={showDepLines}
@@ -1107,7 +1120,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             すぐ下（画面の下端）にも置く。 */}
         <div className="mt-2 flex items-center gap-3 px-1 text-[11.5px] text-[var(--ink3)]">
           <span>
-          セルはクリックで入力（Enter保存／Esc取消）。ドラッグで範囲選択 → Ctrl+C / Ctrl+V
+          セルはクリックで選択、数字キー／Enter／ダブルクリックで入力（Enter保存／Esc取消）、矢印キーで移動。ドラッグで範囲選択（合計を右下に表示） → Ctrl+C / Ctrl+V
           でコピー・貼り付け、Delete でまとめて消去。Ctrl+Z で元に戻せます。
           </span>
         </div>

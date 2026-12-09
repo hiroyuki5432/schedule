@@ -848,6 +848,47 @@ function SheetLevelSettings({
             </span>
           </label>
 
+          <div className="text-[12px] text-[var(--ink2)]">
+            <div className="font-medium">稼働上限（週計・月計との比較）</div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <span>人数</span>
+              <Input
+                key={`cp-${settings.capacity_people ?? ''}`}
+                type="number"
+                min={0}
+                step="0.5"
+                className="w-20"
+                defaultValue={settings.capacity_people ?? ''}
+                placeholder="未設定"
+                onBlur={(e) => {
+                  const n = Number(e.target.value)
+                  const v = e.target.value.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined
+                  if (v === settings.capacity_people) return
+                  mutation.mutate({ settings: { ...settings, capacity_people: v } })
+                }}
+              />
+              <span>人 × 稼働日 ×</span>
+              <Input
+                key={`ch-${settings.capacity_hours_per_day ?? ''}`}
+                type="number"
+                min={0}
+                step="0.5"
+                className="w-20"
+                defaultValue={settings.capacity_hours_per_day ?? 9}
+                onBlur={(e) => {
+                  const n = Number(e.target.value)
+                  const v = Number.isFinite(n) && n > 0 ? n : undefined
+                  if (v === settings.capacity_hours_per_day) return
+                  mutation.mutate({ settings: { ...settings, capacity_hours_per_day: v } })
+                }}
+              />
+              <span>h／日</span>
+            </div>
+            <span className="mt-1 block text-[11px] text-[var(--ink3)]">
+              稼働日は土日・祝日・会社の休日を除いた日数。週計（月表示では月計）が上限を超えると、超えた時間が「+◯」と赤で出ます。人数が未設定なら表示しません。
+            </span>
+          </div>
+
           <DoneFilterEditor
             columns={columns}
             settings={settings}
