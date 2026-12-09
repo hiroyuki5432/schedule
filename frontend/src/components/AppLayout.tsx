@@ -7,6 +7,7 @@ import { cn, initial } from '@/lib/format'
 import { AddSheetDialog } from '@/components/AddSheetDialog'
 import { GlobalSearch, useGlobalSearchHotkey } from '@/components/GlobalSearch'
 import { NotificationBell } from '@/components/NotificationBell'
+import { ChangePasswordDialog } from '@/components/ChangePasswordDialog'
 import { VersionBadge } from '@/components/VersionBadge'
 import { RealtimeBadge } from '@/components/RealtimeBadge'
 import { useRealtime } from '@/hooks/useRealtime'
@@ -16,6 +17,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   GearIcon,
+  KeyIcon,
   LogoutIcon,
   MembersIcon,
   MenuIcon,
@@ -46,6 +48,7 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppLayout() {
   const { user, logout } = useAuth()
+  const [pwOpen, setPwOpen] = useState(false)
   const { data: org } = useOrg()
   const sheetsQ = useSheets()
   const [showAdd, setShowAdd] = useState(false)
@@ -195,6 +198,13 @@ export function AppLayout() {
             </div>
             <div className="flex-1 text-[12px] text-[#CFE0D7]">{user?.name}</div>
             <button
+              onClick={() => setPwOpen(true)}
+              title="パスワードを変更"
+              className="rounded-md p-1 text-[#9CB8AC] hover:bg-[var(--green-line)] hover:text-white"
+            >
+              <KeyIcon className="h-[16px] w-[16px]" />
+            </button>
+            <button
               onClick={() => void logout()}
               title="ログアウト"
               className="rounded-md p-1 text-[#9CB8AC] hover:bg-[var(--green-line)] hover:text-white"
@@ -249,6 +259,7 @@ export function AppLayout() {
 
       {showAdd && <AddSheetDialog onClose={() => setShowAdd(false)} />}
       {searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
+      {pwOpen && <ChangePasswordDialog onClose={() => setPwOpen(false)} />}
     </div>
   )
 }

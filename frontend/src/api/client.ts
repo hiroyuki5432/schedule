@@ -36,6 +36,9 @@ export const login = (email: string, password: string) =>
 
 export const logout = () => http.post<void>('/api/auth/logout')
 
+export const changePassword = (current_password: string, new_password: string) =>
+  http.post<void>('/api/auth/change-password', { current_password, new_password })
+
 export const me = () => http.get<{ user: User }>('/api/auth/me')
 
 // ---- Org / Members ----

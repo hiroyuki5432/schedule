@@ -68,6 +68,13 @@ export const LogoutIcon = (p: P) => (
   </svg>
 )
 
+export const KeyIcon = (p: P) => (
+  <svg {...svg(p)}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M11 12l9-9m-3 3l3 3m-6-0l2 2" />
+  </svg>
+)
+
 export const TableIcon = (p: P) => (
   <svg {...svg(p)}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

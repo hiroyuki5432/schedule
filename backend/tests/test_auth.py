@@ -16,6 +16,24 @@ def test_login_and_me(auth_client, org_admin):
     assert r.json()["user"]["email"] == org_admin["email"]
 
 
+def test_change_password(client, auth_client, org_admin):
+    url = "/api/auth/change-password"
+    # 今のパスワードが違う／短い／同じは断る。
+    assert auth_client.post(url, json={"current_password": "x", "new_password": "newpass123"}).status_code == 400
+    assert auth_client.post(url, json={"current_password": org_admin["password"], "new_password": "short"}).status_code == 400
+    assert auth_client.post(url, json={"current_password": org_admin["password"], "new_password": org_admin["password"]}).status_code == 400
+    r = auth_client.post(url, json={"current_password": org_admin["password"], "new_password": "newpass123"})
+    assert r.status_code == 204
+    # 古いパスワードではログインできず、新しいのでは入れる。
+    assert client.post("/api/auth/login", json={"email": org_admin["email"], "password": org_admin["password"]}).status_code == 401
+    assert client.post("/api/auth/login", json={"email": org_admin["email"], "password": "newpass123"}).status_code == 200
+
+
+def test_change_password_requires_login(client):
+    r = client.post("/api/auth/change-password", json={"current_password": "a", "new_password": "newpass123"})
+    assert r.status_code == 401
+
+
 def test_logout_clears_session(auth_client):
     assert auth_client.post("/api/auth/logout").status_code in (200, 204)
     # After logout, an authed endpoint should reject.

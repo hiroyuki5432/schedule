@@ -12,6 +12,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Avatar } from '@/components/ui/Avatar'
 import { TableSkeleton } from '@/components/ui/Skeleton'
 import { ImportWorkbookDialog } from '@/components/import/ImportWorkbookDialog'
+import { ChangePasswordDialog } from '@/components/ChangePasswordDialog'
+import { Modal } from '@/components/ui/Modal'
 import { BackupCard } from '@/components/BackupCard'
 import { MaintenanceCard } from '@/components/MaintenanceCard'
 import { ApiError } from '@/lib/http'
@@ -25,6 +27,9 @@ export function MembersPage() {
   const qc = useQueryClient()
   const membersQ = useMembers()
   const [showForm, setShowForm] = useState(false)
+  // パスワード: 自分は「今のパスワード」つきの変更、他人は管理者が新しく設定し直す。
+  const [pwTarget, setPwTarget] = useState<{ id: string; name: string } | null>(null)
+  const [selfPw, setSelfPw] = useState(false)
 
   const toggleWorklog = useMutation({
     mutationFn: ({ id, value }: { id: string; value: boolean }) =>
@@ -200,6 +205,14 @@ export function MembersPage() {
                               </button>
                               <button
                                 type="button"
+                                onClick={() => setPwTarget({ id: m.id, name: m.name })}
+                                title="パスワードを新しく設定し直します（今のパスワードは不要）"
+                                className="text-[12px] text-[var(--ink2)] hover:underline"
+                              >
+                                パスワード
+                              </button>
+                              <button
+                                type="button"
                                 disabled={removeMember.isPending}
                                 onClick={() => {
                                   if (window.confirm(`「${m.name}」を削除します。よろしいですか？`))
@@ -211,7 +224,13 @@ export function MembersPage() {
                               </button>
                             </div>
                           ) : (
-                            <span className="text-[12px] text-[var(--ink3)]">—</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelfPw(true)}
+                              className="text-[12px] text-[var(--ink2)] hover:underline"
+                            >
+                              パスワード変更
+                            </button>
                           )}
                         </td>
                       )}
@@ -223,7 +242,64 @@ export function MembersPage() {
           </CardBody>
         </Card>
       </div>
+      {selfPw && <ChangePasswordDialog onClose={() => setSelfPw(false)} />}
+      {pwTarget && <ResetPasswordDialog member={pwTarget} onClose={() => setPwTarget(null)} />}
     </>
+  )
+}
+
+/** 管理者が、他のメンバーのパスワードを新しく設定し直す（忘れたとき用）。 */
+function ResetPasswordDialog({
+  member,
+  onClose,
+}: {
+  member: { id: string; name: string }
+  onClose: () => void
+}) {
+  const [pw, setPw] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (pw.length < 8) return setErr('パスワードは8文字以上にしてください')
+    if (pw !== again) return setErr('確認用のパスワードが一致しません')
+    setBusy(true)
+    setErr(null)
+    try {
+      await api.updateMember(member.id, { password: pw })
+      toast.show(`「${member.name}」のパスワードを設定し直しました`, 'success', 3500)
+      onClose()
+    } catch (e2) {
+      setErr(e2 instanceof ApiError ? e2.message : 'パスワードを設定できませんでした')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={`${member.name} のパスワードを設定し直す`} onClose={onClose} widthClass="w-[340px]">
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
+        <label className="text-[12px] text-[var(--ink2)]">
+          新しいパスワード（8文字以上）
+          <Input type="password" autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </label>
+        <label className="text-[12px] text-[var(--ink2)]">
+          新しいパスワード（確認）
+          <Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        </label>
+        {err && <div className="text-[12px] text-[#A8442B]">{err}</div>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            キャンセル
+          </Button>
+          <Button type="submit" disabled={busy || !pw || !again}>
+            設定する
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
