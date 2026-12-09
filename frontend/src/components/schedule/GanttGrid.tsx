@@ -1864,60 +1864,60 @@ export function GanttGrid({
                       </span>
                     )}
                     {depBadge('group-focus-within/row:hidden group-hover/row:hidden')}
-                    {/* 行にマウスを載せたときだけ出る操作（先行タスク・子タスク・削除）。
-                        以前は透明にしただけで幅を確保していたため、ID の文字が
-                        「E2…」まで削られていた。重ねて出すので ID の幅を使わない。 */}
-                    <div className="absolute right-0.5 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
-                      {depBadge('')}
+                  </div>
+                {/* 行にマウスを載せたときだけ出る操作（先行タスク・子タスク・削除）。
+                    ID 列の右側（次の列の上）に重ねて出す。ID 列の中に出すと、ID を
+                    狭くしたときに ID の文字と子タスクの開閉（▼）を隠してしまう。 */}
+                  <div style={{ left: idW + 2 }} className="absolute top-1/2 z-20 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
+                    {depBadge('')}
+                    <button
+                      type="button"
+                      title="このタスクを開く（全項目の編集・変更履歴）"
+                      aria-label="このタスクを開く"
+                      onClick={() => onOpenRecord(model.row)}
+                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]"
+                    >
+                      <ExpandIcon className="h-[12px] w-[12px]" />
+                    </button>
+                    <button
+                      type="button"
+                      title="フェーズ（マイルストン）を編集"
+                      aria-label="フェーズ（マイルストン）を編集"
+                      onClick={() => onEditMilestones(model.row)}
+                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
+                    >
+                      <DiamondIcon className="h-[12px] w-[12px]" />
+                    </button>
+                    {(model.row.depends_on?.length ?? 0) === 0 && model.depViolations.length === 0 && (
                       <button
                         type="button"
-                        title="このタスクを開く（全項目の編集・変更履歴）"
-                        aria-label="このタスクを開く"
-                        onClick={() => onOpenRecord(model.row)}
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]"
+                        onClick={() => onEditDeps(model.row)}
+                        title="先行タスク（依存）を設定"
+                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)]"
                       >
-                        <ExpandIcon className="h-[12px] w-[12px]" />
+                        <LinkGlyph />
                       </button>
+                    )}
+                    {editable && !isChild && (
                       <button
                         type="button"
-                        title="フェーズ（マイルストン）を編集"
-                        aria-label="フェーズ（マイルストン）を編集"
-                        onClick={() => onEditMilestones(model.row)}
+                        title="子タスク（サブタスク）を追加"
+                        onClick={() => onAddChild(model.row)}
                         className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
                       >
-                        <DiamondIcon className="h-[12px] w-[12px]" />
+                        <PlusIcon className="h-[12px] w-[12px]" />
                       </button>
-                      {(model.row.depends_on?.length ?? 0) === 0 && model.depViolations.length === 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onEditDeps(model.row)}
-                          title="先行タスク（依存）を設定"
-                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)]"
-                        >
-                          <LinkGlyph />
-                        </button>
-                      )}
-                      {editable && !isChild && (
-                        <button
-                          type="button"
-                          title="子タスク（サブタスク）を追加"
-                          onClick={() => onAddChild(model.row)}
-                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
-                        >
-                          <PlusIcon className="h-[12px] w-[12px]" />
-                        </button>
-                      )}
-                      {editable && (
-                        <button
-                          type="button"
-                          title="行を削除"
-                          onClick={() => onDeleteRow(model.row)}
-                          className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[#FAE6E0] hover:text-[#A8442B]"
-                        >
-                          <TrashIcon className="h-[12px] w-[12px]" />
-                        </button>
-                      )}
-                    </div>
+                    )}
+                    {editable && (
+                      <button
+                        type="button"
+                        title="行を削除"
+                        onClick={() => onDeleteRow(model.row)}
+                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[#FAE6E0] hover:text-[#A8442B]"
+                      >
+                        <TrashIcon className="h-[12px] w-[12px]" />
+                      </button>
+                    )}
                   </div>
                   {pinnedCols.map((c, i) => {
                     const ci = i + 1
