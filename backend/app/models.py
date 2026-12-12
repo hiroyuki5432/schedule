@@ -552,6 +552,69 @@ class DeletedRowBatch(Base):
     __table_args__ = (Index("ix_deleted_rows_sheet_at", "sheet_id", "deleted_at"),)
 
 
+class AnalysisView(Base):
+    """分析の「見方」（自由分析のビュー）— 軸・掘り下げの順・絞り込み・期間の組み合わせ。
+
+    `config` は画面（`frontend/src/lib/analytics.ts` の ``ViewConfig``）がそのまま持つ
+    JSON。シートの列は **列ID** で指す（列名は変えられる）。列が消えたときに理由を
+    出せるよう、画面は保存時の列名も一緒に入れておく。
+
+    ビューは見方を渡すもので、データを見る権限は渡さない — 共有したビューを開いても、
+    見える数字は開いた人の権限で決まる（集計 API 側で絞る）。
+    """
+
+    __tablename__ = "analysis_views"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    # 作った人。メンバーを消しても共有ビューは残す（SET NULL）。
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # True = 組織の全員に見える。False = 作った人だけ。
+    shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_analysis_views_org", "org_id"),)
+
+
+class AnalysisAction(Base):
+    """打ち手の記録（施策メモ）— いつ・何をして・どの指標で効果を見るか。
+
+    指標の値は保存しない。`metric`（画面の `lib/outcomes.ts` が知っている種類）を
+    開くたびに日報から計算して、開始日の前後を比べる。
+    """
+
+    __tablename__ = "analysis_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    started_on: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # {"kind": "share" | "non_task" | "util" | "input", "value": "分類の値"}
+    metric: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_analysis_actions_org", "org_id"),)
+
+
 # データベース側の仕掛け（並び順の自動採番・変更通知のトリガ）。テストは Alembic を
 # 通さず create_all でテーブルを作るので、テーブル作成のイベントに結びつけておく。
 from app import db_triggers  # noqa: E402,F401  (import for its side effect)

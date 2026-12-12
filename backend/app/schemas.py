@@ -639,3 +639,110 @@ class MarkReadRequest(BaseModel):
 
 
 SheetDetailOut.model_rebuild()
+
+
+# --------------------------------------------------------------------------- #
+# 分析（自由分析）
+# --------------------------------------------------------------------------- #
+class WorklogFact(BaseModel):
+    """日報を (人, 日, タスク, 分類) でまとめた1行。画面はこれを軸ごとに束ねる。"""
+
+    user_id: Optional[int] = None
+    work_date: date
+    row_id: Optional[int] = None
+    cat1: Optional[str] = None
+    cat2: Optional[str] = None
+    cat3: Optional[str] = None
+    hours: float
+    # まとめる前の日報の件数（「日報 N件」の表示用）。
+    count: int
+
+
+class AnalyticsTask(BaseModel):
+    """日報が結びつくタスクの最小限の情報（どのシートのどの行か、親、表示名）。"""
+
+    id: int
+    sheet_id: int
+    parent_row_id: Optional[int] = None
+    key_value: Optional[str] = None
+    label: str
+
+
+class WorklogFacts(BaseModel):
+    from_: date = Field(alias="from")
+    to: date
+    category_levels: list[str]
+    facts: list[WorklogFact]
+    tasks: list[AnalyticsTask]
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class AnalysisViewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    shared: bool
+    owner_id: Optional[int] = None
+    owner_name: str = ""
+    # 開いている人が上書き・削除できるか（作った人と管理者）。
+    can_edit: bool = False
+    config: dict[str, Any] = Field(default_factory=dict)
+    updated_at: datetime
+
+
+class AnalysisViewSave(BaseModel):
+    name: str
+    shared: bool = False
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class OutcomeRow(BaseModel):
+    """ある週の記録の中の1行（完了判定と当初の値に使うぶんだけ）。"""
+
+    id: int
+    data: dict[str, Any]
+    planned: float
+    actual: float
+    #: 予定工数がある最後の週（期限の列が無いときの期限の目安）
+    last_planned_week: Optional[date] = None
+    milestones: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class OutcomeSnapshot(BaseModel):
+    for_week: date
+    rows: list[OutcomeRow]
+
+
+class OutcomeEvent(BaseModel):
+    row_id: int
+    kind: str
+    field_label: str
+    old_value: Optional[str] = None
+    new_value: Optional[str] = None
+    created_at: datetime
+
+
+class OutcomeData(BaseModel):
+    snapshots: list[OutcomeSnapshot]
+    events: list[OutcomeEvent]
+
+
+class ActionSave(BaseModel):
+    started_on: date
+    title: str
+    note: str = ""
+    metric: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    started_on: date
+    title: str
+    note: str
+    metric: dict[str, Any]
+    owner_name: str = ""
+    can_edit: bool = False

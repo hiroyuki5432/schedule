@@ -153,6 +153,19 @@ backend と frontend の結合契約。両者はこの定義に従う。SPEC.md 
 |---|---|---|
 | GET | `/api/sheets/{id}/aggregate?group_by={col_id}&from=&to=` | `[{ group, planned_sum, actual_sum, count }]` |
 
+## 分析
+| メソッド | パス | 概要 |
+|---|---|---|
+| GET | `/api/analytics/worklog?from=&to=` | 日報を (人, 日, タスク, 分類) でまとめた `facts`、結びつくタスク（親も）の `tasks`、`category_levels`。組織の全員の日報（みんなの入力一覧と同じ範囲）。期間は3年まで |
+| GET | `/api/analytics/views` | 自分のビューと共有されたビュー（`can_edit` = 作った人か管理者） |
+| POST | `/api/analytics/views` | `{ name, shared, config }` で作成 |
+| PUT | `/api/analytics/views/{id}` | 上書き（作った人と管理者だけ。他は 403） |
+| DELETE | `/api/analytics/views/{id}` | 削除（同上） |
+| GET | `/api/analytics/sheets/{sheet_id}/outcomes` | 週次の記録（直近104回まで）の行ごとの値と、状態・期限・予定工数の変更履歴。読むだけ。完了の判定は画面側 |
+| GET | `/api/analytics/actions` | 施策の記録（組織の全員が見える） |
+| POST | `/api/analytics/actions` | `{ started_on, title, note, metric }` で記録 |
+| DELETE | `/api/analytics/actions/{id}` | 削除（記録した人と管理者だけ） |
+
 ## 日報（実績入力）
 `work_log = { id, user_id, work_date, row_id, row_key_value, row_label, sheet_id, cat1, cat2, cat3, memo, hours }`
 - **分類は段数・名称とも可変**（`org.settings.worklog.category_levels`、既定 `["大分類","中分類"]`、保存枠は `cat1..cat3` の最大3段）。項目そのものは `org.settings.worklog.categories`（段ごとに入れ子のツリー）。

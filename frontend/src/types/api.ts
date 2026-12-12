@@ -390,3 +390,78 @@ export interface NotificationItem {
   ref_id?: string | null
   dedupe_key: string
 }
+
+// --- 分析（自由分析） --------------------------------------------------------
+/** 日報を (人, 日, タスク, 分類) でまとめた1行。 */
+export interface WorklogFact {
+  user_id: string | null
+  work_date: string
+  row_id: string | null
+  cat1: string | null
+  cat2: string | null
+  cat3: string | null
+  hours: number
+  /** まとめる前の日報の件数。 */
+  count: number
+}
+
+export interface AnalyticsTask {
+  id: string
+  sheet_id: string
+  parent_row_id: string | null
+  key_value: string | null
+  label: string
+}
+
+export interface WorklogFacts {
+  from: string
+  to: string
+  category_levels: string[]
+  facts: WorklogFact[]
+  tasks: AnalyticsTask[]
+}
+
+export interface AnalysisView {
+  id: string
+  name: string
+  shared: boolean
+  owner_id: string | null
+  owner_name: string
+  /** 開いている人が上書き・削除できるか（作った人と管理者）。 */
+  can_edit: boolean
+  config: Record<string, unknown>
+  updated_at: string
+}
+
+export interface OutcomeRow {
+  id: string
+  data: Record<string, CellValue>
+  planned: number
+  actual: number
+  last_planned_week: string | null
+  milestones: Array<Pick<Milestone, 'name' | 'kind' | 'order' | 'boundary_date' | 'done' | 'actual_date'>>
+}
+
+export interface OutcomeEvent {
+  row_id: string
+  kind: string
+  field_label: string
+  old_value: string | null
+  new_value: string | null
+  created_at: string
+}
+
+export interface OutcomeData {
+  snapshots: Array<{ for_week: string; rows: OutcomeRow[] }>
+  events: OutcomeEvent[]
+}
+
+export interface AnalysisAction {
+  id: string
+  started_on: string
+  title: string
+  note: string
+  metric: Record<string, unknown>
+  owner_name: string
+  can_edit: boolean
+}

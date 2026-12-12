@@ -5,6 +5,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { SheetPage } from '@/pages/SheetPage'
 import { SheetIndexRedirect } from '@/pages/SheetIndexRedirect'
 import { DashboardPage } from '@/pages/DashboardPage'
+import { AnalyticsPage } from '@/pages/AnalyticsPage'
 import { AnnualPlanPage } from '@/pages/AnnualPlanPage'
 import { AllUsersWorklogPage } from '@/pages/AllUsersWorklogPage'
 import { MyTasksPage } from '@/pages/MyTasksPage'
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/sheets/:sheetId" element={<SheetPage />} />
         <Route path="/sheets/:sheetId/settings" element={<SheetSettingsPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/annual" element={<AnnualPlanPage />} />
         <Route path="/worklog" element={<WorkLogPage />} />
         <Route path="/all-worklog" element={<AllUsersWorklogPage />} />

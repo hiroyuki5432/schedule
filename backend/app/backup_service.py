@@ -59,11 +59,13 @@ TABLE_ORDER: list[str] = [
     "import_presets",
     "cell_notes",
     "deleted_rows",
+    "analysis_views",
+    "analysis_actions",
 ]
 
 #: 後から足したテーブル。これより前に取ったバックアップには無いので、無ければ
 #: 「空」とみなす（形式は互換のまま。無いことを理由に復元を断らない）。
-OPTIONAL_TABLES = {"cell_notes", "deleted_rows"}
+OPTIONAL_TABLES = {"cell_notes", "deleted_rows", "analysis_views", "analysis_actions"}
 
 _MODELS = {
     "users": models.User,
@@ -78,6 +80,8 @@ _MODELS = {
     "import_presets": models.ImportPreset,
     "cell_notes": models.CellNote,
     "deleted_rows": models.DeletedRowBatch,
+    "analysis_views": models.AnalysisView,
+    "analysis_actions": models.AnalysisAction,
 }
 
 
@@ -119,7 +123,7 @@ def _scope(name: str, org_id: int):
         .scalar_subquery()
     )
     m = _MODELS[name]
-    if name in ("users", "sheets", "work_logs", "row_events", "import_presets", "deleted_rows"):
+    if name in ("users", "sheets", "work_logs", "row_events", "import_presets", "deleted_rows", "analysis_views", "analysis_actions"):
         return m.org_id == org_id
     if name in ("columns", "sheet_snapshots", "cell_notes"):
         return m.sheet_id.in_(sheets)

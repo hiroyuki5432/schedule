@@ -2,6 +2,8 @@
 import { http, ApiError, notifyIfUnauthorized } from '@/lib/http'
 import type {
   AggregateRow,
+  AnalysisAction,
+  AnalysisView,
   CellNote,
   ChangeEntry,
   Column,
@@ -14,6 +16,7 @@ import type {
   Notification,
   NotificationItem,
   Org,
+  OutcomeData,
   Role,
   Row,
   RowEvent,
@@ -28,6 +31,7 @@ import type {
   UserDayWorkLog,
   WorkLog,
   WorkLogInput,
+  WorklogFacts,
 } from '@/types/api'
 
 // ---- Auth ----
@@ -895,3 +899,32 @@ export const bulkDeleteRows = (ids: string[]) =>
     '/api/rows/bulk-delete',
     { ids },
   )
+
+// --- 分析（自由分析） --------------------------------------------------------
+export const getWorklogFacts = (from: string, to: string) =>
+  http.get<WorklogFacts>(`/api/analytics/worklog?from=${from}&to=${to}`)
+
+export type AnalysisViewInput = {
+  name: string
+  shared: boolean
+  config: Record<string, unknown>
+}
+export const getAnalysisViews = () => http.get<AnalysisView[]>('/api/analytics/views')
+export const createAnalysisView = (body: AnalysisViewInput) =>
+  http.post<AnalysisView>('/api/analytics/views', body)
+export const updateAnalysisView = (id: string, body: AnalysisViewInput) =>
+  http.put<AnalysisView>(`/api/analytics/views/${id}`, body)
+export const deleteAnalysisView = (id: string) => http.del<void>(`/api/analytics/views/${id}`)
+export const getOutcomes = (sheetId: string) =>
+  http.get<OutcomeData>(`/api/analytics/sheets/${sheetId}/outcomes`)
+
+export type AnalysisActionInput = {
+  started_on: string
+  title: string
+  note: string
+  metric: Record<string, unknown>
+}
+export const getAnalysisActions = () => http.get<AnalysisAction[]>('/api/analytics/actions')
+export const createAnalysisAction = (body: AnalysisActionInput) =>
+  http.post<AnalysisAction>('/api/analytics/actions', body)
+export const deleteAnalysisAction = (id: string) => http.del<void>(`/api/analytics/actions/${id}`)
