@@ -31,7 +31,7 @@ interface Props {
   /** When false, editable types render read-only (e.g. as-of snapshot). Default true. */
   editable?: boolean
   /** 文字・数値・日付の入力を Enter で確定したとき（範囲選択がある画面では、1つ下の
-   *  セルへ移って続けて入力する — Excel と同じ）。 */
+   *  セルを選ぶ — Excel と同じ）。 */
   onEnterCommit?: () => void
 }
 

@@ -11,10 +11,11 @@
 //  Clicking a week cell turns it into an inline <input>; Enter/blur saves.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import { useCellRange, selectionStyle } from '@/hooks/useCellRange'
 import type { CellEdit } from '@/hooks/useCellRange'
 import { ID_CELL, parseCellText, parseTsv } from '@/lib/cellRange'
-import { NoteMark, noteHoverProps, noteKey, noteTip, weekCellKey } from '@/components/CellNotes'
+import { NoteMark, monthCellKey, noteHoverProps, noteKey, noteTip, weekCellKey } from '@/components/CellNotes'
 import { FillHandle } from '@/components/FillHandle'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { ScheduleRowModel } from '@/hooks/useScheduleData'
@@ -29,7 +30,7 @@ import { ID_COL_KEY, defaultColWidth, fitWidth, useColumnWidths } from '@/lib/co
 import { useComputedValues } from '@/hooks/useComputedValues'
 import { Avatar } from '@/components/ui/Avatar'
 import { Badge } from '@/components/ui/Badge'
-import { DiamondIcon, ExpandIcon, FilterIcon, PlusIcon, TrashIcon } from '@/components/ui/icons'
+import { FilterIcon, PlusIcon } from '@/components/ui/icons'
 import { isComputed } from '@/lib/computed'
 import { cn, fmtHours, normalizeDateForSort } from '@/lib/format'
 import { toast } from '@/lib/toast'
@@ -283,7 +284,10 @@ interface Props {
   onDeleteRow: (row: Row) => void
   /** セルのメモ（「行ID|セル」→ メモ）。 */
   notes?: Map<string, CellNote>
-  /** メモを書く／直す（セル: 列ID・'__id__'・'w:YYYY-MM-DD'）。 */
+  /** 月表示のみ: 月の列の日付 → その月に入る週の開始日。週のメモを月のセルに
+   *  まとめて出すのに使う。 */
+  monthWeeks?: Map<string, string[]>
+  /** メモを書く／直す（セル: 列ID・'__id__'・'w:YYYY-MM-DD'・'m:YYYY-MM'）。 */
   onEditNote?: (row: Row, cellKey: string) => void
   onDeleteNote?: (row: Row, cellKey: string) => void
   /** 行の上／下に挿入（要望: Excel の「行の挿入」）。 */
@@ -301,6 +305,9 @@ interface Props {
   /** 列（週／月）ごとの稼働上限 h（人数×稼働日×1日の時間）。未設定なら出さない。
    *  週計がこれを超えたら、フッターに「+◯h」を赤で出す。 */
   capacity?: number[]
+  /** たたんでいる親の行ID。「全部たたむ／開く」が画面側にあるので、状態も画面が持つ。 */
+  collapsed: Set<string>
+  onCollapsedChange: Dispatch<SetStateAction<Set<string>>>
 }
 
 interface EditingCell {
@@ -347,6 +354,7 @@ export function GanttGrid({
   onDeleteRow,
   notes,
   onEditNote,
+  monthWeeks,
   onDeleteNote,
   onInsertRow,
   onMoveRow,
@@ -355,6 +363,8 @@ export function GanttGrid({
   onSetBreakdown,
   breakdownChoices,
   capacity,
+  collapsed,
+  onCollapsedChange: setCollapsed,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const didScrollRef = useRef(false)
@@ -391,13 +401,11 @@ export function GanttGrid({
   const [rowMenu, setRowMenu] = useState<{
     at: MenuAnchor
     rowId: string
-    /** 右クリックしたセル（メモ用）。列ID・'__id__'・'w:YYYY-MM-DD'。 */
+    /** 右クリックしたセル（メモ用）。列ID・'__id__'・'w:YYYY-MM-DD'・'m:YYYY-MM'。 */
     cellKey: string | null
   } | null>(null)
   // 見出しの ⋮ →「この列の設定…」（要望: 設定と一覧を往復したくない）。
   const [settingsColId, setSettingsColId] = useState<string | null>(null)
-  // Collapsed parents (子タスクを畳む). Empty = all expanded.
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const toggleCollapse = (rowId: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev)
@@ -1409,8 +1417,12 @@ export function GanttGrid({
   }, [scrollStorageKey])
 
   // Notification deep-link: scroll the focused task into view and flash it.
+  const handledFocus = useRef<string | null>(null)
   useEffect(() => {
     if (!focusRowId) return
+    // 1回の通知クリックにつき1回だけ。そうしないと、あとで親をたたんでも開き直される。
+    const focusKey = `${focusRowId}:${focusNonce ?? 0}`
+    if (handledFocus.current === focusKey) return
     // If the target is a subtask hidden under a collapsed parent, expand it first
     // (this effect re-runs once displayRows includes the child).
     const target = rows.find((r) => String(r.row.id) === String(focusRowId))
@@ -1430,11 +1442,17 @@ export function GanttGrid({
     if (m.startIdx != null && scrollRef.current) {
       scrollRef.current.scrollLeft = Math.max(0, attrW + Math.max(0, m.startIdx - hidden) * weekColWidth - 200)
     }
+    handledFocus.current = focusKey
     setHighlightId(String(focusRowId))
-    const t = window.setTimeout(() => setHighlightId(null), 3500)
-    return () => window.clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRowId, focusNonce, displayRows, collapsed, rows])
+
+  // 通知で光らせた行は数秒で戻す。
+  useEffect(() => {
+    if (!highlightId) return
+    const t = window.setTimeout(() => setHighlightId(null), 3500)
+    return () => window.clearTimeout(t)
+  }, [highlightId, focusNonce])
 
   // 新規行の追加直後: その行までスクロールする（行は末尾に入るので、画面の外に
   // なりがち）。displayRows に現れるまで待ち、nonce ごとに1回だけ動く。
@@ -1496,11 +1514,24 @@ export function GanttGrid({
     cell: WeekCell | null | undefined,
     wi: number,
     note?: CellNote,
+    weekNotes: { weekIso: string; note: CellNote }[] = [],
   ): string {
-    const memo = note
-      ? `<div style="margin-top:4px;padding:4px 6px;border-radius:5px;background:#FFF9E0;color:#3a382f;white-space:pre-wrap;max-width:260px">${esc(note.text)}<div style="font-size:10px;color:#8a8466">${esc(note.updated_by_name)}</div></div>`
-      : ''
-    if (!cell) return `<b style="font-weight:600">${esc(model.keyValue)}</b><br>週 ${fmtMD(weeks[wi])}${memo}`
+    const box = (n: CellNote, head: string, text: string) =>
+      `<div style="margin-top:4px;padding:4px 6px;border-radius:5px;background:#FFF9E0;color:#3a382f;white-space:pre-wrap;max-width:260px">${head ? `<div style="font-size:10px;font-weight:600;color:#8a8466">${head}</div>` : ''}${esc(text)}<div style="font-size:10px;color:#8a8466">${esc(n.updated_by_name)}</div></div>`
+    // 月のセルは週のメモも並べる。吹き出しはスクロールできないので長いものは切り、
+    // 切ったことと全文の場所を書く。
+    const clip = (s: string) => (s.length > 120 ? `${s.slice(0, 120)}…（全文は週表示で）` : s)
+    const memo =
+      (note ? box(note, isMonth ? '月のメモ' : '', note.text) : '') +
+      weekNotes
+        .map((w) => box(w.note, `週 ${fmtMD(new Date(`${w.weekIso}T00:00:00`))} のメモ`, clip(w.note.text)))
+        .join('')
+    if (!cell) {
+      const head = isMonth
+        ? `${weeks[wi].getFullYear()}/${weeks[wi].getMonth() + 1}月`
+        : `週 ${fmtMD(weeks[wi])}`
+      return `<b style="font-weight:600">${esc(model.keyValue)}</b><br>${head}${memo}`
+    }
     const planned = cell.planned ?? 0
     const actual = cell.actual ?? 0
     const diff = round1(planned - actual)
@@ -1746,11 +1777,11 @@ export function GanttGrid({
                   e.preventDefault()
                   hideTip()
                   noteTip.hide()
-                  // どのセルの上か（メモ用）: 属性セル / ID は data-cell、週セルは data-week。
+                  // どのセルの上か（メモ用）: 属性セル / ID は data-cell、週・月セルは data-week。
                   const t = e.target as HTMLElement
                   const attr = t.closest('[data-cell]')?.getAttribute('data-cell')?.split('|')[1]
                   const wk = t.closest('[data-week]')?.getAttribute('data-week')
-                  const cellKey = attr ?? (wk && !isMonth ? weekCellKey(wk) : null)
+                  const cellKey = attr ?? (wk ? (isMonth ? monthCellKey(wk) : weekCellKey(wk)) : null)
                   setRowMenu({
                     at: { x: e.clientX, y: e.clientY },
                     rowId: String(model.row.id),
@@ -1863,62 +1894,31 @@ export function GanttGrid({
                         {model.childCount}
                       </span>
                     )}
-                    {depBadge('group-focus-within/row:hidden group-hover/row:hidden')}
-                  </div>
-                {/* 行にマウスを載せたときだけ出る操作（先行タスク・子タスク・削除）。
-                    ID 列の右側（次の列の上）に重ねて出す。ID 列の中に出すと、ID を
-                    狭くしたときに ID の文字と子タスクの開閉（▼）を隠してしまう。 */}
-                  <div style={{ left: idW + 2 }} className="absolute top-1/2 z-20 hidden -translate-y-1/2 items-center gap-0.5 rounded-[7px] border border-[var(--line2)] bg-[var(--surface)] px-0.5 shadow-sm group-focus-within/row:flex group-hover/row:flex">
                     {depBadge('')}
-                    <button
-                      type="button"
-                      title="このタスクを開く（全項目の編集・変更履歴）"
-                      aria-label="このタスクを開く"
-                      onClick={() => onOpenRecord(model.row)}
-                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)] hover:text-[var(--ink)]"
-                    >
-                      <ExpandIcon className="h-[12px] w-[12px]" />
-                    </button>
-                    <button
-                      type="button"
-                      title="フェーズ（マイルストン）を編集"
-                      aria-label="フェーズ（マイルストン）を編集"
-                      onClick={() => onEditMilestones(model.row)}
-                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
-                    >
-                      <DiamondIcon className="h-[12px] w-[12px]" />
-                    </button>
-                    {(model.row.depends_on?.length ?? 0) === 0 && model.depViolations.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onEditDeps(model.row)}
-                        title="先行タスク（依存）を設定"
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[var(--line2)]"
-                      >
-                        <LinkGlyph />
-                      </button>
-                    )}
-                    {editable && !isChild && (
-                      <button
-                        type="button"
-                        title="子タスク（サブタスク）を追加"
-                        onClick={() => onAddChild(model.row)}
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--green)] hover:bg-[var(--line2)] hover:text-[var(--green-d)]"
-                      >
-                        <PlusIcon className="h-[12px] w-[12px]" />
-                      </button>
-                    )}
-                    {editable && (
-                      <button
-                        type="button"
-                        title="行を削除"
-                        onClick={() => onDeleteRow(model.row)}
-                        className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-[var(--ink3)] hover:bg-[#FAE6E0] hover:text-[#A8442B]"
-                      >
-                        <TrashIcon className="h-[12px] w-[12px]" />
-                      </button>
-                    )}
                   </div>
+                  {/* 行の操作は「⋯」1つにまとめ、中身は右クリックと同じメニュー。
+                      ID 列と次の列の境目（両側の余白）に収める。ボタンを横に並べると
+                      隣の件名に被さり、クリックも入力もできなくなる。 */}
+                  <button
+                    type="button"
+                    title="行の操作（右クリックでも開けます）"
+                    aria-label="行の操作"
+                    aria-haspopup="menu"
+                    onClick={(e) => {
+                      hideTip()
+                      noteTip.hide()
+                      const r = e.currentTarget.getBoundingClientRect()
+                      setRowMenu({
+                        at: { x: r.left, y: r.bottom + 2 },
+                        rowId: String(model.row.id),
+                        cellKey: null,
+                      })
+                    }}
+                    style={{ left: idW - 8 }}
+                    className="absolute top-1/2 z-20 flex h-5 w-4 -translate-y-1/2 items-center justify-center rounded border border-[var(--line2)] bg-[var(--surface)] text-[13px] leading-none text-[var(--ink3)] opacity-0 shadow-sm hover:bg-[var(--line2)] hover:text-[var(--ink)] focus-visible:opacity-100 group-hover/row:opacity-100"
+                  >
+                    ⋮
+                  </button>
                   {pinnedCols.map((c, i) => {
                     const ci = i + 1
                     const st = range.cellState(vRow.index, ci)
@@ -2058,14 +2058,21 @@ export function GanttGrid({
                       vRow.index <= selRect.r1 &&
                       wi >= selRect.w0 &&
                       wi <= selRect.w1
-                    const weekNote = isMonth
-                      ? undefined
-                      : notes?.get(noteKey(model.row.id, weekCellKey(fmtISO(weeks[wi]))))
+                    const colIso = fmtISO(weeks[wi])
+                    const weekNote = notes?.get(
+                      noteKey(model.row.id, isMonth ? monthCellKey(colIso) : weekCellKey(colIso)),
+                    )
+                    const weekNotes = isMonth
+                      ? (monthWeeks?.get(colIso) ?? []).flatMap((weekIso) => {
+                          const note = notes?.get(noteKey(model.row.id, weekCellKey(weekIso)))
+                          return note ? [{ weekIso, note }] : []
+                        })
+                      : []
                     return (
                       <WeekCellView
                         key={wi}
                         weekIso={fmtISO(weeks[wi])}
-                        note={weekNote}
+                        note={weekNote ?? weekNotes[0]?.note}
                         cell={cell}
                         monthStart={monthStart[wi]}
                         left={(wi - hidden) * weekColWidth}
@@ -2107,6 +2114,7 @@ export function GanttGrid({
                           }
                           if (
                             !weekNote &&
+                            weekNotes.length === 0 &&
                             !model.rollup?.estimate[wi] &&
                             (!cell || ((cell.planned ?? 0) <= 0 && (cell.actual ?? 0) <= 0))
                           ) {
@@ -2116,7 +2124,7 @@ export function GanttGrid({
                           showTip(
                             e.clientX + 14,
                             e.clientY + 14,
-                            tooltipFor(model, cell, wi, weekNote),
+                            tooltipFor(model, cell, wi, weekNote, weekNotes),
                           )
                         }}
                         onLeave={hideTip}
@@ -2384,14 +2392,15 @@ export function GanttGrid({
                   ? [
                       {
                         key: 'note',
-                        label: note ? 'メモを編集…' : 'メモを追加…',
+                        // 月のセルで書くのは月のメモ。週のメモは週表示で直す。
+                        label: `${ck.startsWith('m:') ? '月の' : ''}${note ? 'メモを編集…' : 'メモを追加…'}`,
                         onClick: () => onEditNote(model.row, ck),
                       },
                       ...(note && onDeleteNote
                         ? [
                             {
                               key: 'note-del',
-                              label: 'メモを削除',
+                              label: ck.startsWith('m:') ? '月のメモを削除' : 'メモを削除',
                               onClick: () => onDeleteNote(model.row, ck),
                             },
                           ]
@@ -2427,14 +2436,14 @@ export function GanttGrid({
                       },
                     ]
                   : []),
-                {
+                ...(editable ? [{
                   key: 'child',
                   label: '子タスクを追加',
                   separatorBefore: !(onInsertRow && editable),
                   // サブタスクの下にさらに子は作れない（サーバ側の決まり）。
                   disabled: model.depth === 1,
                   onClick: () => onAddChild(model.row),
-                },
+                }] : []),
                 // 親タスク: 「◯月まで内訳確定」— その月までは未割当を捨て、子の合計だけにする。
                 ...(model.hasChildren && editable && onSetBreakdown && breakdownChoices
                   ? [
@@ -2457,13 +2466,17 @@ export function GanttGrid({
                         : []),
                     ]
                   : []),
-                {
-                  key: 'delete',
-                  label: '行を削除',
-                  danger: true,
-                  separatorBefore: true,
-                  onClick: () => onDeleteRow(model.row),
-                },
+                ...(editable
+                  ? [
+                      {
+                        key: 'delete',
+                        label: '行を削除',
+                        danger: true,
+                        separatorBefore: true,
+                        onClick: () => onDeleteRow(model.row),
+                      },
+                    ]
+                  : []),
               ]}
               onClose={() => setRowMenu(null)}
             />

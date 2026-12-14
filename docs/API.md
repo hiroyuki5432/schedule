@@ -89,11 +89,11 @@ backend と frontend の結合契約。両者はこの定義に従う。SPEC.md 
 | DELETE | `/api/trash/{id}` | **admin**。ゴミ箱から完全に消す |
 
 ## セルのメモ
-`note = { id, row_id, cell_key, text, updated_by_name, updated_at }`。`cell_key` は 列ID・`"__id__"`（ID）・`"w:YYYY-MM-DD"`（週次工数のセル）。1セル1件、最大2000字。列を消すとその列のメモも消える。
+`note = { id, row_id, cell_key, text, updated_by_name, updated_at }`。`cell_key` は 列ID・`"__id__"`（ID）・`"w:YYYY-MM-DD"`（週次工数のセル）・`"m:YYYY-MM"`（月表示の工数セル。週のメモとは別）。1セル1件、最大2000字。列を消すとその列のメモも消える。
 | メソッド | パス | 概要 |
 |---|---|---|
 | GET | `/api/sheets/{id}/notes` | `[note]` |
-| PUT | `/api/rows/{id}/notes` | `{cell_key, text}` → `{note}`。空文字なら削除して `{note: null}`。他シートの列・不正な週は 400。変更履歴に「メモ（列名）」で残る |
+| PUT | `/api/rows/{id}/notes` | `{cell_key, text}` → `{note}`。空文字なら削除して `{note: null}`。他シートの列・不正な週・不正な月は 400。変更履歴に「メモ（列名）」で残る |
 
 ## リアルタイム更新
 | メソッド | パス | 概要 |

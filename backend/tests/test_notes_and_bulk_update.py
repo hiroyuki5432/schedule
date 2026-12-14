@@ -41,10 +41,10 @@ def test_note_write_overwrite_and_clear(auth_client):
 def test_notes_on_id_and_week_cells(auth_client):
     sid = make_sheet(auth_client)
     row = make_row(auth_client, sid)
-    for key in ("__id__", "w:2026-10-05"):
+    for key in ("__id__", "w:2026-10-05", "m:2026-10"):
         r = auth_client.put(f"/api/rows/{row['id']}/notes", json={"cell_key": key, "text": "x"})
         assert r.status_code == 200, r.text
-    assert len(auth_client.get(f"/api/sheets/{sid}/notes").json()) == 2
+    assert len(auth_client.get(f"/api/sheets/{sid}/notes").json()) == 3
 
 
 def test_note_cell_key_is_validated(auth_client):
@@ -52,7 +52,7 @@ def test_note_cell_key_is_validated(auth_client):
     s2 = make_sheet(auth_client, "B")
     other_col = _col(auth_client, s2, "よそ")
     row = make_row(auth_client, s1)
-    for key in (other_col, "w:2026-13-01", "nonsense"):
+    for key in (other_col, "w:2026-13-01", "m:2026-13", "m:2026-1", "nonsense"):
         r = auth_client.put(f"/api/rows/{row['id']}/notes", json={"cell_key": key, "text": "x"})
         assert r.status_code == 400, key
 

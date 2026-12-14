@@ -13,6 +13,8 @@ interface Props {
   rows: ScheduleRowModel[]
   /** Sheet-level default phases (shown so colors are visible before assigning). */
   defaultMilestones?: DefaultMilestone[]
+  /** 子タスクの全開閉。子を持つ行が無いシートでは渡さない（ボタンを出さない）。 */
+  tree?: { onCollapseAll: () => void; onExpandAll: () => void }
 }
 
 interface Phase {
@@ -22,7 +24,7 @@ interface Phase {
 
 const LATE_COLOR = LATE_FILL
 
-export function Legend({ rows, defaultMilestones = [] }: Props) {
+export function Legend({ rows, defaultMilestones = [], tree }: Props) {
   const phases = useMemo<Phase[]>(() => {
     // Show ONLY the sheet's default phases (configured in settings). Per-row
     // milestones inherit these colors by name, so the legend stays the single
@@ -44,20 +46,18 @@ export function Legend({ rows, defaultMilestones = [] }: Props) {
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-[22px] pb-2.5 text-[12px] text-[var(--ink2)]">
-      {phases.length === 0 ? (
+      {tree && (
         <Item>
-          <span className="text-[var(--ink3)]">
-            凡例の色は設定画面の「既定マイルストン（フェーズ）」で定義します。
-          </span>
+          <TreeButton onClick={tree.onCollapseAll}>▶ 全部たたむ</TreeButton>
+          <TreeButton onClick={tree.onExpandAll}>▼ 全部開く</TreeButton>
         </Item>
-      ) : (
-        phases.map((p) => (
-          <Item key={p.label}>
-            <Sw color={p.color} />
-            {p.label}
-          </Item>
-        ))
       )}
+      {phases.map((p) => (
+        <Item key={p.label}>
+          <Sw color={p.color} />
+          {p.label}
+        </Item>
+      ))}
       <Item>
         <span className="flex flex-col items-center leading-none">
           <span className="text-[8px] text-[#8a8778]">8</span>
@@ -92,6 +92,18 @@ function Sw({ color }: { color: string }) {
 
 function Item({ children }: { children: React.ReactNode }) {
   return <div className="flex items-center gap-1.5">{children}</div>
+}
+
+function TreeButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-[7px] border border-[var(--line)] bg-[var(--surface)] px-2 py-0.5 text-[11px] text-[var(--ink2)] hover:bg-[var(--line2)]"
+    >
+      {children}
+    </button>
+  )
 }
 
 function HelpButton() {

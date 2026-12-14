@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -24,6 +25,8 @@ router = APIRouter(prefix="/api", tags=["notes"])
 ID_KEY = "__id__"
 #: 週次工数のセルの接頭辞（"w:2026-10-05"）。
 WEEK_PREFIX = "w:"
+#: 月表示の工数セルの接頭辞（"m:2026-10"。締め日で区切った月のラベル）。
+MONTH_PREFIX = "m:"
 #: 1件のメモの上限（文字）。セルに付ける一言なので、長文はレコードの自由入力列へ。
 MAX_LEN = 2000
 
@@ -39,6 +42,11 @@ def _label_for(db: Session, row: Row, cell_key: str) -> str:
         except ValueError:
             raise HTTPException(status_code=400, detail="週の指定が正しくありません")
         return f"メモ（工数 {iso}）"
+    if cell_key.startswith(MONTH_PREFIX):
+        ym = cell_key[len(MONTH_PREFIX):]
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", ym):
+            raise HTTPException(status_code=400, detail="月の指定が正しくありません")
+        return f"メモ（工数 {ym} 月）"
     if cell_key.isdigit():
         col = db.get(Column, int(cell_key))
         if col is None or col.sheet_id != row.sheet_id:

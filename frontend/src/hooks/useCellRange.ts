@@ -477,31 +477,21 @@ export function useCellRange(o: CellRangeOptions) {
     [rowIndex, colIndex, scrollCellIntoView],
   )
 
-  /** 編集を Enter で確定したあと: 1つ下のセルへ移って、続けて編集する。 */
+  /** 編集を Enter で確定したあと: 1つ下のセルを選ぶ（編集は開かない）。開いたままだと
+   *  矢印キーが入力欄の中のカーソル移動になり、セルを移れない。続けて打てばそのまま
+   *  上書きの入力になる。週の工数セルと同じ動き。 */
   const enterNext = useCallback(
     (from: CellAddr) => {
       const o2 = optsRef.current
       const ri = rowIndex.get(String(from.rowId))
       if (ri == null) return
-      const next = ri + 1
-      if (next >= o2.rowIds.length) {
-        setSel({ anchor: from, focus: from })
-        focusContainer()
-        return
-      }
+      const next = Math.min(ri + 1, o2.rowIds.length - 1)
       const addr = { rowId: o2.rowIds[next], colKey: String(from.colKey) }
       setSel({ anchor: addr, focus: addr })
       scrollCellIntoView(addr)
-      // 描画（仮想化で行が出てくる）を待ってから開く。
-      window.setTimeout(() => {
-        if (o2.readonlyReason(addr.colKey)) {
-          focusContainer()
-          return
-        }
-        openEditor(addr)
-      }, 30)
+      focusContainer()
     },
-    [rowIndex, scrollCellIntoView, openEditor, focusContainer],
+    [rowIndex, scrollCellIntoView, focusContainer],
   )
 
   const onKeyDown = useCallback(

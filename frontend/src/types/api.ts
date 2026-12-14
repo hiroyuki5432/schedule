@@ -214,7 +214,7 @@ export interface TrashEntry {
   deleted_at: string
 }
 
-/** セルのメモ。cell_key は 列ID / '__id__' / 'w:YYYY-MM-DD'（週次工数のセル）。 */
+/** セルのメモ。cell_key は 列ID / '__id__' / 'w:YYYY-MM-DD'（週次工数のセル）/ 'm:YYYY-MM'（月表示の工数セル）。 */
 export interface CellNote {
   id: number
   row_id: number

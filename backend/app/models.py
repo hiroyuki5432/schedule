@@ -485,6 +485,7 @@ class CellNote(Base):
       * 列ID（数字の文字列）… 属性列のセル
       * ``"__id__"``       … ID のセル
       * ``"w:YYYY-MM-DD"`` … 週次工数のセル（週の開始日）
+      * ``"m:YYYY-MM"``    … 月表示の工数セル（週のメモとは別のもの）
 
     行を消せばメモも消える（ON DELETE CASCADE）。ゴミ箱から行を戻すときは、
     行と一緒に保管しておいたメモも戻す（app.trash_service）。

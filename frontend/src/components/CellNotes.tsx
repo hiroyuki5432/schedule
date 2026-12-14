@@ -6,7 +6,8 @@
 //  * NoteEditor … メモを書く・直す・消すダイアログ
 //  * useSheetNotes … シートのメモを「行ID|セル」で引ける形にして持つ
 //
-// セルの指定（cell_key）は 列ID / '__id__'（ID）/ 'w:YYYY-MM-DD'（週次工数）。
+// セルの指定（cell_key）は 列ID / '__id__'（ID）/ 'w:YYYY-MM-DD'（週次工数）
+// / 'm:YYYY-MM'（月表示の工数。週のメモとは別に持つ）。
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -18,6 +19,8 @@ import type { CellNote } from '@/types/api'
 
 export const noteKey = (rowId: string | number, cellKey: string) => `${rowId}|${cellKey}`
 export const weekCellKey = (weekIso: string) => `w:${weekIso}`
+/** 月の列は1日の日付で来る。締め日があっても列の日付はラベルの月の1日。 */
+export const monthCellKey = (monthIso: string) => `m:${monthIso.slice(0, 7)}`
 
 /** シートのメモ一覧と、書き込み。 */
 export function useSheetNotes(sheetId: string) {

@@ -206,6 +206,12 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
     freezeMax,
   )
   const pinnedCount = Math.max(0, pinsCollapsed ? pinnedMin : pinnedFull)
+  // たたんでいる親タスク（空＝全部開いている）。
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const parentIds = useMemo(
+    () => grid.rows.filter((r) => r.hasChildren).map((r) => String(r.row.id)),
+    [grid.rows],
+  )
   const defaultMilestones = useMemo(
     () => sheetSettings?.default_milestones ?? [],
     [sheetSettings],
@@ -672,6 +678,12 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
   }
 
   function addChild(parentRow: Row) {
+    // たたんだ親に足したときは開く（足した行が見えないままにしない）。
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      next.delete(String(parentRow.id))
+      return next
+    })
     // 親から引き継ぐ列（担当など）はサーバが入れる（列の設定「子タスクに引き継ぐ」）。
     api
       .createChildRow(parentRow.id, { data: {} })
@@ -725,6 +737,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
   function noteTitle(row: Row, cellKey: string): string {
     if (cellKey === ID_CELL) return `${row.key_value} ・ ID`
     if (cellKey.startsWith('w:')) return `${row.key_value} ・ 週 ${cellKey.slice(2)}`
+    if (cellKey.startsWith('m:')) return `${row.key_value} ・ 月 ${cellKey.slice(2)}`
     const col = grid.columns.find((c) => String(c.id) === cellKey)
     return `${row.key_value} ・ ${col?.name ?? ''}`
   }
@@ -1019,7 +1032,18 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
         </div>
       )}
 
-      <Legend rows={grid.rows} defaultMilestones={defaultMilestones} />
+      <Legend
+        rows={grid.rows}
+        defaultMilestones={defaultMilestones}
+        tree={
+          parentIds.length > 0
+            ? {
+                onCollapseAll: () => setCollapsed(new Set(parentIds)),
+                onExpandAll: () => setCollapsed(new Set()),
+              }
+            : undefined
+        }
+      />
 
       {/* Board */}
       <div className="flex min-h-0 flex-1 flex-col px-[22px] pb-5">
@@ -1073,6 +1097,8 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             hidePast={hidePast}
             viewMode={viewMode}
             capacity={capacity}
+            collapsed={collapsed}
+            onCollapsedChange={setCollapsed}
             editable={live}
             pinnedCount={pinnedCount}
             showDepLines={showDepLines}
@@ -1106,6 +1132,7 @@ export function SchedulePage({ sheetId, sheetName }: Props) {
             onEditDeps={setDepRow}
             onDeleteRow={(r) => void deleteRow(r)}
             notes={notes.byCell}
+            monthWeeks={grid.monthWeeks}
             onEditNote={(r, cellKey) => setNoteCell({ row: r, cellKey })}
             onDeleteNote={(r, cellKey) =>
               notes.save.mutate({ rowId: String(r.id), cellKey, text: '' })
