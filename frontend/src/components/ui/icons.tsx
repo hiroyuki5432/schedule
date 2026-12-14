@@ -153,3 +153,9 @@ export const BellIcon = (p: P) => (
     <path d="M13.7 21a2 2 0 0 1-3.4 0" />
   </svg>
 )
+
+export const ChatIcon = (p: P) => (
+  <svg {...svg(p)}>
+    <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+)

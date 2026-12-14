@@ -682,3 +682,31 @@ class MonthlyLock(Base):
     data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     __table_args__ = (UniqueConstraint("org_id", "period", name="uq_monthly_lock"),)
+
+
+class AssistJob(Base):
+    """「AI に相談」の1回分。本人だけが読める、期限つきの履歴。
+
+    本番の backend は2プロセスなので、実行中の状態もメモリではなくここに持つ。
+    業務データの一部ではないのでバックアップには入れず、通知トリガも付けない。
+    """
+
+    __tablename__ = "assist_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation: Mapped[str] = mapped_column(String(40), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # running|done|error|stopped
+    error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_assist_jobs_user", "user_id", "id"),)

@@ -11,9 +11,13 @@ import { ChangePasswordDialog } from '@/components/ChangePasswordDialog'
 import { VersionBadge } from '@/components/VersionBadge'
 import { RealtimeBadge } from '@/components/RealtimeBadge'
 import { useRealtime } from '@/hooks/useRealtime'
+import { useQuery } from '@tanstack/react-query'
+import { getAssistStatus } from '@/api/client'
+import { AssistPanel } from '@/components/AssistPanel'
 import {
   CalendarIcon,
   ChartIcon,
+  ChatIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   GearIcon,
@@ -64,6 +68,9 @@ export function AppLayout() {
   useRealtime(!!user)
 
   const openSearch = useCallback(() => setSearchOpen(true), [])
+  const [assistOpen, setAssistOpen] = useState(false)
+  // 設定していない環境では入口を出さない。
+  const assistQ = useQuery({ queryKey: ['assist', 'status'], queryFn: getAssistStatus, staleTime: Infinity })
   useGlobalSearchHotkey(openSearch)
 
   const allSheets = [...(sheetsQ.data ?? [])].sort((a, b) => a.order - b.order)
@@ -191,6 +198,18 @@ export function AppLayout() {
               {label}
             </NavLink>
           ))}
+          {assistQ.data?.enabled && (
+            <button
+              onClick={() => {
+                setAssistOpen(true)
+                setDrawerOpen(false)
+              }}
+              className={navClass({ isActive: assistOpen })}
+            >
+              <ChatIcon className="h-[17px] w-[17px]" strokeWidth={1.7} />
+              AI に相談
+            </button>
+          )}
         </nav>
 
         <div className="mt-3 border-t border-[var(--green-line)] pt-3">
@@ -262,6 +281,7 @@ export function AppLayout() {
       {showAdd && <AddSheetDialog onClose={() => setShowAdd(false)} />}
       {searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
       {pwOpen && <ChangePasswordDialog onClose={() => setPwOpen(false)} />}
+      {assistOpen && <AssistPanel onClose={() => setAssistOpen(false)} />}
     </div>
   )
 }

@@ -263,3 +263,12 @@ backend と frontend の結合契約。両者はこの定義に従う。SPEC.md 
 - `POST /api/monthly-plan/options/preview`（管理者、multipart） — 指図の一覧の Excel を読み、追加・変更・読めない行を返す
   （書き込まない）。列番号は1始まり、`-1` は見出しから推測、`0` は使わない。
 - `POST /api/monthly-plan/options/apply`（管理者） — `{column_id, items}` を選択肢に反映する（追加と名称・無効の更新のみ）。
+
+## AI に相談（[ASSIST.md](ASSIST.md)）
+| メソッド | パス | 概要 |
+|---|---|---|
+| GET | `/api/assist/status` | `{enabled}`。オフの環境では ask が 404 |
+| POST | `/api/assist/ask` | `{question, conversation, page:{path,title}}` → 201 job。自分の前の質問が実行中なら 409 |
+| GET | `/api/assist/jobs` / `/jobs/{id}` | 本人の相談だけ。job = `{id, conversation, question, answer, status, error, created_at}` |
+| POST | `/api/assist/jobs/{id}/stop` | 停止 |
+| GET | `/api/assist/data/tools`・`/data/{tool}` | AI 専用（Bearer の短いトークン。cookie では使えない・読むだけ） |

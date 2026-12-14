@@ -15,6 +15,7 @@ from app.version import VERSION, build_info
 from app.routers import (
     aggregate,
     analytics,
+    assist,
     auth,
     backup,
     columns,
@@ -87,6 +88,7 @@ app.include_router(milestones.router)
 app.include_router(snapshots.router)
 app.include_router(aggregate.router)
 app.include_router(analytics.router)
+app.include_router(assist.router)
 app.include_router(monthly_plan.router)
 app.include_router(export.router)
 app.include_router(excel.router)

@@ -26,6 +26,7 @@ def test_every_table_is_either_backed_up_or_deliberately_excluded():
         "organizations",  # the group row itself — updated in place, not re-inserted
         "notifications",  # derived; the bell regenerates them on next view
         "backups",        # a restore must not wipe the list of backups
+        "assist_jobs",    # personal, short-lived AI chat history
     }
     known = set(bk.TABLE_ORDER) | excluded
     actual = set(Base.metadata.tables)

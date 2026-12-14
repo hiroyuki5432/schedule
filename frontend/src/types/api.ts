@@ -468,3 +468,15 @@ export interface AnalysisAction {
   owner_name: string
   can_edit: boolean
 }
+
+/** 「AI に相談」の1回分（本人だけが読める）。 */
+export interface AssistJob {
+  id: number
+  conversation: string
+  question: string
+  /** 実行中は途中の文章。"⏳ " で始まるものは本文ではなく途中の様子。 */
+  answer: string
+  status: 'running' | 'done' | 'error' | 'stopped'
+  error: string
+  created_at: string
+}

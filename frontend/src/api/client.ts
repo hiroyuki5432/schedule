@@ -4,6 +4,7 @@ import type {
   AggregateRow,
   AnalysisAction,
   AnalysisView,
+  AssistJob,
   CellNote,
   ChangeEntry,
   Column,
@@ -977,3 +978,13 @@ export const applySashizuImport = (columnId: number, items: SashizuItem[]) =>
     column_id: columnId,
     items: items.map(({ value, label, invalid }) => ({ value, label, invalid })),
   })
+
+// ---- AI に相談 ----
+export const getAssistStatus = () => http.get<{ enabled: boolean }>('/api/assist/status')
+export const getAssistJobs = () => http.get<AssistJob[]>('/api/assist/jobs')
+export const askAssist = (body: {
+  question: string
+  conversation: string
+  page: { path: string; title: string }
+}) => http.post<AssistJob>('/api/assist/ask', body)
+export const stopAssistJob = (id: number) => http.post<AssistJob>(`/api/assist/jobs/${id}/stop`)

@@ -38,6 +38,20 @@ services:
         condition: service_healthy
     # 起動時に entrypoint.sh が自動でデータベースの更新（マイグレーション）を行います。
 
+  # 「AI に相談」（任意・既定オフ）。質問と AI が読んだ業務データは外部の AI サービスへ送られる。
+  # 使うときは .env に ASSIST_URL / ASSIST_KEY と AI の認証情報を入れて:
+  #   docker compose -f docker-compose.offline.yml --profile assist up -d --build
+  assist:
+    build: ./assist
+    restart: unless-stopped
+    profiles: ["assist"]
+    environment:
+      ASSIST_CLI: ${ASSIST_CLI:-claude}
+      ASSIST_KEY: ${ASSIST_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # ホストへはポートを出さない（backend だけが呼ぶ）。
+
   frontend:
     build: ./frontend
     restart: unless-stopped

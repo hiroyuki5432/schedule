@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     # リアルタイム更新（他の人の変更を画面へ届ける）。Postgres の LISTEN を1本使う。
     REALTIME_ENABLED: bool = True
 
+    # AI に相談（既定はオフ）。ASSIST_URL と ASSIST_KEY の両方を入れた環境だけで有効。
+    # 有効にすると、質問と AI が読んだ業務データが外部の AI サービスへ送られる。
+    ASSIST_URL: str = ""  # 例: http://assist:8200
+    ASSIST_KEY: str = ""  # backend と assist だけが知る合言葉
+    ASSIST_API_URL: str = "http://backend:8100"  # assist から backend を呼ぶ URL
+    ASSIST_MODEL: str = ""  # 空なら CLI の標準
+
     # Seeding
     SEED_ON_STARTUP: bool = True
     DEMO_ADMIN_EMAIL: str = "admin@demo.local"
