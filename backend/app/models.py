@@ -618,3 +618,66 @@ class AnalysisAction(Base):
 # データベース側の仕掛け（並び順の自動採番・変更通知のトリガ）。テストは Alembic を
 # 通さず create_all でテーブルを作るので、テーブル作成のイベントに結びつけておく。
 from app import db_triggers  # noqa: E402,F401  (import for its side effect)
+
+
+class MonthlyConfirmation(Base):
+    """月次計画の担当の確定（月度×人で1件）。締め日まで上書き・取消できる。"""
+
+    __tablename__ = "monthly_confirmations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    period: Mapped[date] = mapped_column(Date, nullable=False)  # 月度の1日
+    # 利用者に外部キーを張らない: メンバーを削除しても確定した計画は残す。
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    items: Mapped[list["MonthlyPlanItem"]] = relationship(
+        cascade="all, delete-orphan", order_by="MonthlyPlanItem.id"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("org_id", "period", "user_id", name="uq_monthly_confirmation"),
+    )
+
+
+class MonthlyPlanItem(Base):
+    """確定した計画の内訳。行を消しても残るように行への外部キーは張らない。"""
+
+    __tablename__ = "monthly_plan_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    confirmation_id: Mapped[int] = mapped_column(
+        ForeignKey("monthly_confirmations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    row_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    parent_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    has_children: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hours: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+
+
+class MonthlyLock(Base):
+    """マネージャの🔒。``data`` に指図の対応などを写し、以後その月は変えない。"""
+
+    __tablename__ = "monthly_locks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    period: Mapped[date] = mapped_column(Date, nullable=False)
+    locked_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    locked_by_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    locked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+    __table_args__ = (UniqueConstraint("org_id", "period", name="uq_monthly_lock"),)

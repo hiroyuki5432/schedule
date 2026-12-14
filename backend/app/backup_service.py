@@ -61,11 +61,22 @@ TABLE_ORDER: list[str] = [
     "deleted_rows",
     "analysis_views",
     "analysis_actions",
+    "monthly_confirmations",
+    "monthly_plan_items",
+    "monthly_locks",
 ]
 
 #: 後から足したテーブル。これより前に取ったバックアップには無いので、無ければ
 #: 「空」とみなす（形式は互換のまま。無いことを理由に復元を断らない）。
-OPTIONAL_TABLES = {"cell_notes", "deleted_rows", "analysis_views", "analysis_actions"}
+OPTIONAL_TABLES = {
+    "cell_notes",
+    "deleted_rows",
+    "analysis_views",
+    "analysis_actions",
+    "monthly_confirmations",
+    "monthly_plan_items",
+    "monthly_locks",
+}
 
 _MODELS = {
     "users": models.User,
@@ -82,6 +93,9 @@ _MODELS = {
     "deleted_rows": models.DeletedRowBatch,
     "analysis_views": models.AnalysisView,
     "analysis_actions": models.AnalysisAction,
+    "monthly_confirmations": models.MonthlyConfirmation,
+    "monthly_plan_items": models.MonthlyPlanItem,
+    "monthly_locks": models.MonthlyLock,
 }
 
 
@@ -123,8 +137,15 @@ def _scope(name: str, org_id: int):
         .scalar_subquery()
     )
     m = _MODELS[name]
-    if name in ("users", "sheets", "work_logs", "row_events", "import_presets", "deleted_rows", "analysis_views", "analysis_actions"):
+    if name in ("users", "sheets", "work_logs", "row_events", "import_presets", "deleted_rows", "analysis_views", "analysis_actions", "monthly_confirmations", "monthly_locks"):
         return m.org_id == org_id
+    if name == "monthly_plan_items":
+        confirmations = (
+            select(models.MonthlyConfirmation.id)
+            .where(models.MonthlyConfirmation.org_id == org_id)
+            .scalar_subquery()
+        )
+        return m.confirmation_id.in_(confirmations)
     if name in ("columns", "sheet_snapshots", "cell_notes"):
         return m.sheet_id.in_(sheets)
     if name in ("rows",):

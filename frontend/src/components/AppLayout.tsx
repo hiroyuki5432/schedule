@@ -33,6 +33,7 @@ const FIXED_NAV = [
   { to: '/dashboard', label: 'ダッシュボード', Icon: ChartIcon },
   { to: '/analytics', label: '分析', Icon: ChartIcon },
   { to: '/annual', label: '年間計画', Icon: TableIcon },
+  { to: '/monthly', label: '月次計画', Icon: TableIcon },
   { to: '/worklog', label: '実績入力', Icon: CalendarIcon },
   { to: '/all-worklog', label: 'みんなの入力一覧', Icon: MembersIcon },
   { to: '/my-tasks', label: 'マイタスク', Icon: TasksIcon },

@@ -121,6 +121,9 @@ export interface DropdownOption {
   id?: string
   value: string
   color?: string
+  /** 月次計画: 指図の名称と、無効工数の印（指図の列だけで使う）。 */
+  label?: string
+  invalid?: boolean
   /** Frozen options are kept (existing data still displays) but hidden from the
    *  picker so they can't be chosen for new rows (要望: リストの凍結). */
   frozen?: boolean

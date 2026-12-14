@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>月次計画（モック）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --green: #2c5446; --canvas: #fbf9f4; --surface: #ffffff;
+  --ink: #23211d; --ink2: #6b6b61; --ink3: #9a968b;
+  --line: #e7e1d2; --line2: #efebe1;
+  --warn: #b5562f; --good: #2c7a4b; --info: #2f6fb5;
+  --font: 'Inter', 'Noto Sans JP', -apple-system, 'Segoe UI', sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); background: var(--canvas); color: var(--ink); font-size: 13px; }
+header { background: var(--green); color: #fff; padding: 10px 20px; display: flex; align-items: center; gap: 16px; }
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.sample { background: #f1dbac; color: #5a4300; border-radius: 4px; padding: 2px 8px; font-size: 11px; }
+.bar { display: flex; align-items: center; gap: 2px; padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.bar button.tab { border: 0; background: none; padding: 10px 14px; font: inherit; color: var(--ink2); cursor: pointer; border-bottom: 2px solid transparent; }
+.bar button.tab.on { color: var(--ink); border-bottom-color: var(--green); font-weight: 600; }
+.bar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+main { padding: 14px 20px 60px; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: inline-block; max-width: 100%; vertical-align: top; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 6px; border-bottom: 1px solid var(--line2); white-space: nowrap; text-align: left; }
+th { color: var(--ink2); font-weight: 500; font-size: 11px; }
+td.num, th.num { text-align: right; width: 44px; min-width: 44px; }
+.sep { border-left: 1px solid var(--line); }
+th.grp { color: var(--ink); font-size: 12px; font-weight: 600; border-bottom: 1px solid var(--line); padding: 6px; }
+th.grp .nm { margin-right: 6px; }
+tr.sashizu td { background: #faf8f2; font-weight: 600; }
+tr.sashizu td:first-child, tr.mukou td:first-child { cursor: pointer; }
+tr.task td:first-child { padding-left: 24px; color: var(--ink2); }
+tr.none td { background: #fbece6; }
+tr.mukou td { background: #f1f0ec; font-weight: 600; color: var(--ink2); }
+tr.sub td { font-weight: 600; border-top: 1px solid var(--line); }
+tr.total td { font-weight: 700; border-top: 2px solid var(--line); }
+tr.std td { color: var(--ink2); background: #f7f9fb; }
+tr.std td.c { text-align: center; }
+tr.gap td { background: #f7f9fb; font-weight: 600; }
+td.name { min-width: 200px; }
+.plus { color: var(--warn); } .minus { color: var(--info); }
+.muted { color: var(--ink3); }
+td.changed { background: #fdf0e9; color: var(--warn); }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 4px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer; }
+.btn.pri { background: var(--green); color: #fff; border-color: var(--green); }
+.btn.warn { background: var(--warn); color: #fff; border-color: var(--warn); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.link { border: 0; background: none; color: var(--ink3); font: inherit; font-size: 11px; cursor: pointer; text-decoration: underline; padding: 0 2px; font-weight: 400; }
+.link:hover { color: var(--ink); }
+.pill { display: inline-block; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 400; background: var(--line2); color: var(--ink2); }
+.pill.ok { background: #d8ecdf; color: var(--good); }
+.pill.info { background: #dbe8f7; color: var(--info); }
+.i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--ink3); color: var(--ink3); font-size: 10px; line-height: 12px; text-align: center; cursor: help; font-weight: 600; font-style: normal; margin-left: 4px; }
+.tag { font-size: 10px; color: var(--ink3); font-weight: 400; margin-left: 4px; }
+.demo { border: 1px dashed #d8b66a; background: #fff8e6; color: #5a4300; border-radius: 4px; padding: 1px 6px; font: inherit; font-size: 10px; cursor: pointer; margin-left: 6px; font-weight: 400; }
+#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 12px; display: none; z-index: 10; }
+/* 標準稼働時間の設定 */
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.25); display: none; align-items: flex-start; justify-content: center; padding-top: 70px; z-index: 5; }
+.modal { background: var(--surface); border-radius: 8px; padding: 16px 18px; width: 520px; max-width: 94vw; box-shadow: 0 8px 30px rgba(0,0,0,.15); }
+.modal h2 { font-size: 14px; margin: 0 0 12px; }
+.modal .row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.modal label { color: var(--ink2); font-size: 12px; min-width: 64px; }
+.modal input, .modal select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; }
+.modal input.f { flex: 1; font-family: ui-monospace, Consolas, monospace; }
+.modal input.d { width: 56px; text-align: right; }
+.modal table { width: 100%; margin-top: 4px; }
+.modal .err { color: var(--warn); font-size: 11px; min-height: 14px; }
+.modal .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header><h1>月次計画</h1><span class="sample">モック・サンプルデータ</span></header>
+<div class="bar" id="bar"></div>
+<main><div class="scroll"><table id="tbl"></table></div></main>
+<div id="toast"></div>
+<div class="modal-bg" id="mbg"><div class="modal" id="modal"></div></div>
+
+<script>
+// ---- サンプルデータ ----------------------------------------------------------
+// mukou: true = 無効工数（休暇・その他無効）。指図の一覧で1回だけ印を付ける
+const SASHIZU = {
+  XXX: { desc: 'XXXの説明' }, YYY: { desc: 'YYYの説明' }, ZZZ: { desc: 'ZZZの説明' },
+  MUKOU: { desc: '無効工数', mukou: true },
+};
+const MEMBERS = ['Aさん', 'Bさん', 'Cさん'];
+const MANAGER = '田中';
+const TODAY = '12/13';
+
+// スケジュールの行。sashizu は「指図」列の今の値。null = 空（子は親から継承）
+const TASKS = [
+  { id: 't1',  name: 'メイン開発A',         sashizu: 'XXX' },
+  { id: 't1a', name: '設計',                sashizu: null, parent: 't1' },
+  { id: 't1b', name: '実装',                sashizu: null, parent: 't1' },
+  { id: 't2',  name: 'メイン開発B',         sashizu: 'ZZZ' },
+  { id: 't3',  name: '共通：会議・教育',     sashizu: 'XXX' },
+  { id: 't4',  name: '共通：問い合わせ対応', sashizu: 'YYY' },
+  { id: 't5',  name: '新規：調査',           sashizu: null },
+  // 無効工数：スケジュールでは親1行。分けたい人だけ子に入れる。親に直接入れた分は「内訳なし」
+  { id: 't7',  name: '無効工数',             sashizu: 'MUKOU' },
+  { id: 't6',  name: '休暇',                sashizu: null, parent: 't7' },
+  { id: 't7a', name: '教育',                sashizu: null, parent: 't7' },
+  { id: 't7b', name: '会議',                sashizu: null, parent: 't7' },
+];
+const byId = Object.fromEntries(TASKS.map(t => [t.id, t]));
+
+// deadline = 締め日（月の区切り）。この日までは確定を取り消せる
+const MONTHS = [
+  { key: '2026-11', label: '11月度', range: '10/27〜11/24', deadline: '11/24', past: true, fy: 2026 },
+  { key: '2026-12', label: '12月度', range: '11/25〜12/24', deadline: '12/24', past: false, fy: 2026 },
+  { key: '2027-01', label: '1月度',  range: '12/25〜1/26',  deadline: '1/26',  past: false, fy: 2026 },
+];
+
+// 標準稼働時間：年度ごとの式 ＋ 月ごとの稼働日（入力）
+const STD = {
+  2026: { formula: '稼働日 × 8 + 10', days: { '2026-11': 19, '2026-12': 20, '2027-01': 19 } },
+  2027: { formula: '稼働日 × 7.75 + 12', days: {} },
+};
+
+// 予定 = 週次グリッドの予定をこの月度の分だけ足した今の値
+const PLAN = {
+  '2026-11': { 'Aさん': { t1a: 80, t1b: 40, t3: 12, t7a: 6, t7b: 6, t7: 4 }, 'Bさん': { t2: 90, t3: 12, t6: 24, t7: 12 }, 'Cさん': { t1a: 30, t4: 40, t3: 8, t6: 8, t7: 14 } },
+  '2026-12': { 'Aさん': { t1a: 60, t1b: 48, t3: 12, t6: 8, t7a: 4, t7b: 6, t7: 6 }, 'Bさん': { t2: 80, t3: 12, t5: 16, t6: 16, t7: 16 }, 'Cさん': { t1a: 20, t4: 40, t3: 8, t7: 12 } },
+  '2027-01': { 'Aさん': { t1b: 60, t3: 12, t7: 16 }, 'Bさん': { t2: 80, t7: 16 }, 'Cさん': { t4: 40, t6: 24, t7: 12 } },
+};
+// 実績：別Excelから取り込む箱（取り込み機能はまだ無い）。11月度だけ取り込み済みの想定
+const ACTUAL = {
+  '2026-11': { 'Aさん': { t1a: 72, t1b: 52, t3: 10, t4: 6, t7a: 8, t7b: 7, t7: 5 }, 'Bさん': { t2: 84, t3: 12, t6: 24, t7: 14 }, 'Cさん': { t1a: 26, t4: 46, t3: 8, t6: 8, t7: 12 } },
+  '2026-12': null, '2027-01': null,
+};
+const STATE = {
+  '2026-11': {
+    member: {
+      'Aさん': { at: '11/21', snap: { t1a: 80, t1b: 40, t3: 12, t7a: 6, t7b: 6, t7: 4 } },
+      'Bさん': { at: '11/20', snap: { t2: 90, t3: 12, t6: 24, t7: 12 } },
+      'Cさん': { at: '11/21', snap: { t1a: 30, t4: 40, t3: 8, t6: 8, t7: 14 } },
+    },
+    locked: { at: '11/24', by: MANAGER, map: { t1: 'XXX', t1a: 'XXX', t1b: 'XXX', t2: 'ZZZ', t3: 'YYY', t4: 'YYY', t5: null, t6: 'MUKOU', t7: 'MUKOU', t7a: 'MUKOU', t7b: 'MUKOU' } },
+  },
+  '2026-12': {
+    member: {
+      'Aさん': { at: '12/2', snap: { t1a: 60, t1b: 40, t3: 12, t6: 8, t7a: 4, t7b: 6, t7: 6 } },  // 確定後に実装を 40→48 に変えた
+      'Cさん': { at: '12/3', snap: { t1a: 20, t4: 40, t3: 8, t7: 12 } },
+    },
+    locked: null,
+  },
+  '2027-01': { member: {}, locked: null },
+};
+
+// ---- 計算 -------------------------------------------------------------------
+let cur = '2026-12';
+const open = new Set(Object.keys(SASHIZU).concat(['__none', '__mukou']));
+const mo = () => MONTHS.find(m => m.key === cur);
+
+const liveOf = (id) => { const t = byId[id]; return t.sashizu ?? (t.parent ? liveOf(t.parent) : null); };
+const sashizuFor = (id) => STATE[cur].locked ? (STATE[cur].locked.map[id] ?? null) : liveOf(id);
+const plan = (who, id) => (PLAN[cur][who] || {})[id] ?? null;
+const actual = (who, id) => ACTUAL[cur] ? ((ACTUAL[cur][who] || {})[id] ?? null) : null;
+const fixed = (who, id) => { const c = STATE[cur].member[who]; return c ? (c.snap[id] ?? 0) : null; };
+const idsOf = (who) => [...new Set([
+  ...Object.keys(PLAN[cur][who] || {}),
+  ...Object.keys((ACTUAL[cur] || {})[who] || {}),
+  ...Object.keys((STATE[cur].member[who] || {}).snap || {}),
+])];
+const changed = (who) => idsOf(who).filter(id => (fixed(who, id) || 0) !== (plan(who, id) || 0));
+const unassigned = (who) => STATE[cur].locked ? [] : idsOf(who).filter(id => !sashizuFor(id) && plan(who, id));
+const status = (who) => {
+  if (STATE[cur].locked) return 'locked';
+  if (!STATE[cur].member[who]) return 'draft';
+  return changed(who).length ? 'stale' : 'done';
+};
+const beforeDeadline = () => !mo().past;
+
+// 式：使える名前は「稼働日」だけ。× ÷ も可（本番は既存の数式パーサを使う想定）
+function evalFormula(src, days) {
+  const s = src.replace(/×/g, '*').replace(/÷/g, '/').replace(/稼働日/g, `(${days})`);
+  if (!/^[0-9.+\-*/() ]+$/.test(s)) throw new Error('使えるのは 数字・+ − × ÷ ( )・「稼働日」だけです');
+  const v = Function(`"use strict"; return (${s});`)();
+  if (!Number.isFinite(v)) throw new Error('計算できません');
+  return Math.round(v * 100) / 100;
+}
+function stdHours() {
+  const y = STD[mo().fy], days = y && y.days[cur];
+  if (!y || days == null) return null;
+  try { return { h: evalFormula(y.formula, days), days, formula: y.formula }; } catch { return null; }
+}
+
+const f = (v) => v == null ? '' : String(Math.round(v * 100) / 100);
+const d = (v) => v == null ? '' : v === 0 ? '<span class="muted">0</span>'
+  : `<span class="${v > 0 ? 'plus' : 'minus'}">${v > 0 ? '+' : ''}${f(v)}</span>`;
+const add = (a, b) => a == null && b == null ? null : (a || 0) + (b || 0);
+
+// ---- 描画 -------------------------------------------------------------------
+const COLS = ['計画', '予定', '実績', '差分'];
+const TIP = [
+  '計画：確定した値。マネージャが確定するまでは各自の確定で上書き',
+  '予定：週次グリッドの予定の今の値。計画と違うとオレンジ',
+  '実績：別Excelから取り込む（準備中）',
+  '差分：実績 − 計画',
+  '確定は締め日までなら取り消せる',
+].join('\n');
+
+function memberHead(who) {
+  const st = status(who), c = STATE[cur].member[who];
+  let ctl;
+  if (st === 'locked') ctl = `<span class="pill ok">確定 ${c ? c.at : ''}</span>`;
+  else if (st === 'done') ctl = `<span class="pill info">確定 ${c.at}</span><button class="link" data-undo="${who}" title="締め日（${mo().deadline}）まで取り消せます">取消</button>`;
+  else {
+    const un = unassigned(who);
+    const why = un.length ? `指図が空の行があります：${un.map(id => byId[id].name).join('、')}`
+      : st === 'stale' ? `確定後に予定が変わった行があります（${changed(who).length}行）` : '';
+    ctl = `<button class="btn ${st === 'stale' ? 'warn' : 'pri'}" data-confirm="${who}" ${un.length ? 'disabled' : ''} title="${why}">${st === 'stale' ? '再確定' : '確定'}</button>`
+      + (st === 'stale' ? `<button class="link" data-undo="${who}">取消</button>` : '');
+  }
+  return `<th class="grp sep" colspan="4"><span class="nm">${who}</span>${ctl}</th>`;
+}
+
+function totalHead() {
+  const s = STATE[cur];
+  if (s.locked) {
+    const undo = beforeDeadline() ? `<button class="link" id="unlock" title="締め日（${mo().deadline}）まで解除できます">解除</button>` : '';
+    return `<th class="grp sep" colspan="4"><span class="nm">合計</span><span class="pill ok">🔒 ${s.locked.at} ${s.locked.by}</span>${undo}</th>`;
+  }
+  const ready = MEMBERS.every(w => status(w) === 'done');
+  return `<th class="grp sep" colspan="4"><span class="nm">合計</span><button class="btn pri" id="lock" ${ready ? '' : 'disabled'}
+    title="${ready ? '計画と指図の対応を固定する（締め日までは解除できる）' : '全員が確定してから押せます'}">🔒 確定</button></th>`;
+}
+
+function cells(v, hl = true) {
+  const diff = v.actual == null || v.fixed == null ? null : v.actual - v.fixed;
+  const chg = hl && v.fixed != null && (v.fixed || 0) !== (v.plan || 0);
+  return `<td class="num sep">${v.fixed == null ? '<span class="muted">—</span>' : f(v.fixed)}</td>`
+    + `<td class="num ${chg ? 'changed' : ''}">${f(v.plan)}</td>`
+    + `<td class="num">${f(v.actual)}</td>`
+    + `<td class="num">${d(diff)}</td>`;
+}
+const stdCells = (h) => `<td class="num sep">${f(h)}</td><td class="num">${f(h)}</td><td class="num">${f(h)}</td><td class="num"></td>`;
+const blank = () => '<td class="num sep"></td><td class="num"></td><td class="num"></td><td class="num"></td>';
+const sum = (a, b) => ({ fixed: add(a.fixed, b.fixed), plan: add(a.plan, b.plan), actual: add(a.actual, b.actual) });
+const Z = () => ({ fixed: null, plan: null, actual: null });
+const people = MEMBERS.concat(['計']);
+
+// 指図ごと（または無効工数まとめ）のブロックを作る
+function block(key, label, cls, entries) {
+  const ws = Object.fromEntries(people.map(w => [w, Z()])); const has = new Set();
+  let rows = '';
+  for (const [id, per] of entries) {
+    const t = byId[id];
+    let tot = Z();
+    MEMBERS.forEach(w => { if (per[w]) { tot = sum(tot, per[w]); ws[w] = sum(ws[w], per[w]); has.add(w); } });
+    ws['計'] = sum(ws['計'], tot);
+    const name = t.id === 't7' ? '（内訳なし）' : t.parent === 't7' ? t.name : t.parent ? `${byId[t.parent].name} › ${t.name}` : t.name;
+    const frozen = STATE[cur].locked && sashizuFor(id) !== liveOf(id)
+      ? `<span class="tag" title="確定時の指図で集計しています">今は ${liveOf(id) || '空'}</span>` : '';
+    const fix = key === '__none' ? `<button class="demo" data-fix="${id}">デモ：スケジュールで指図をYYYにした</button>` : '';
+    rows += `<tr class="task"><td class="name">${name}${frozen}${fix}</td>${MEMBERS.map(w => per[w] ? cells(per[w]) : blank()).join('')}${cells(tot, false)}</tr>`;
+  }
+  const html = `<tr class="${cls}"><td class="name" data-s="${key}">${open.has(key) ? '▾' : '▸'} ${label}</td>`
+    + `${MEMBERS.map(w => has.has(w) ? cells(ws[w]) : blank()).join('')}${cells(ws['計'], false)}</tr>`
+    + (open.has(key) ? rows : '');
+  return { html, ws };
+}
+
+function render() {
+  const std = stdHours();
+  document.getElementById('bar').innerHTML = MONTHS.map(m =>
+    `<button class="tab ${m.key === cur ? 'on' : ''}" data-m="${m.key}">${m.label}${STATE[m.key].locked ? ' 🔒' : ''}</button>`).join('')
+    + `<div class="right"><span class="muted" style="font-size:11px">${mo().range}・締め日 ${mo().deadline}</span>
+       <button class="btn" id="stdcfg">⚙ 標準稼働時間</button>
+       <button class="btn" disabled title="準備中">実績を取り込む（Excel）</button></div>`;
+
+  // agg[指図][task][who]
+  const agg = {};
+  for (const who of MEMBERS) for (const id of idsOf(who)) {
+    const k = sashizuFor(id) || '__none';
+    ((agg[k] ||= {})[id] ||= {})[who] = { fixed: fixed(who, id), plan: plan(who, id), actual: actual(who, id) };
+  }
+  const valid = Z4(), invalid = Z4();
+  let body = '';
+  // 有効工数：指図ごと
+  for (const k of Object.keys(SASHIZU).filter(k => !SASHIZU[k].mukou && agg[k]).concat(agg.__none ? ['__none'] : [])) {
+    const label = k === '__none' ? '⚠ 指図なし' : `${k} <span class="muted" style="font-weight:400">${SASHIZU[k].desc}</span>`;
+    const b = block(k, label, `sashizu ${k === '__none' ? 'none' : ''}`, Object.entries(agg[k]));
+    body += b.html; people.forEach(w => valid[w] = sum(valid[w], b.ws[w]));
+  }
+  body += `<tr class="sub"><td class="name">有効工数 計</td>${people.map(w => cells(valid[w], false)).join('')}</tr>`;
+  // 無効工数：休暇・その他無効をまとめて1ブロック
+  const mk = Object.keys(SASHIZU).filter(k => SASHIZU[k].mukou).flatMap(k => Object.entries(agg[k] || {}));
+  mk.sort((a, b) => (a[0] === 't7') - (b[0] === 't7'));
+  const mb = block('__mukou', '無効工数', 'mukou', mk);
+  body += mb.html; people.forEach(w => invalid[w] = sum(invalid[w], mb.ws[w]));
+  // 総計・標準稼働との比較
+  const all = Object.fromEntries(people.map(w => [w, sum(valid[w], invalid[w])]));
+  body += `<tr class="total"><td class="name">総計（有効＋無効）</td>${people.map(w => cells(all[w], false)).join('')}</tr>`;
+  if (std) {
+    const n = MEMBERS.length;
+    body += `<tr class="std"><td class="name">標準稼働時間<i class="i" title="${STD[mo().fy] ? `${mo().fy}年度の式：${std.formula}\n稼働日 ${std.days}日` : ''}">i</i></td>`
+      + MEMBERS.map(() => stdCells(std.h)).join('') + stdCells(std.h * n) + '</tr>';
+    const gap = (v, s) => `<td class="num sep">${v.fixed == null ? '' : d(v.fixed - s)}</td><td class="num">${v.plan == null ? '' : d(v.plan - s)}</td><td class="num">${v.actual == null ? '' : d(v.actual - s)}</td><td class="num"></td>`;
+    body += `<tr class="gap"><td class="name">標準との差<i class="i" title="総計 − 標準稼働時間。マイナスは余力、プラスは超過">i</i></td>`
+      + MEMBERS.map(w => gap(all[w], std.h)).join('')
+      // 合計の「計画」は全員が確定していないと比べられない（一部の人の計画だけで差を出すと誤解を招く）
+      + gap({ ...all['計'], fixed: MEMBERS.every(w => STATE[cur].member[w]) ? all['計'].fixed : null }, std.h * n) + '</tr>';
+  } else {
+    body += `<tr class="std"><td class="name">標準稼働時間</td><td class="sep c" colspan="${people.length * 4}">この月の稼働日が未入力です（⚙ 標準稼働時間）</td></tr>`;
+  }
+
+  const head1 = `<tr><th></th>${MEMBERS.map(memberHead).join('')}${totalHead()}</tr>`;
+  const head2 = `<tr><th>指図 / タスク <span class="muted">（時間）</span><i class="i" title="${TIP}">i</i></th>${people.map(() =>
+    COLS.map((c, i) => `<th class="num ${i === 0 ? 'sep' : ''}">${c}</th>`).join('')).join('')}</tr>`;
+  document.getElementById('tbl').innerHTML = `<thead>${head1}${head2}</thead><tbody>${body}</tbody>`;
+}
+function Z4() { return Object.fromEntries(people.map(w => [w, Z()])); }
+
+// ---- 標準稼働時間の設定 ---------------------------------------------------------
+let cfgYear = 2026;
+function renderCfg() {
+  const y = STD[cfgYear] ||= { formula: '稼働日 × 8', days: {} };
+  const months = monthsOfFy(cfgYear);
+  let err = '';
+  const rows = months.map(m => {
+    const days = y.days[m.key];
+    let h = '';
+    try { h = days == null ? '' : f(evalFormula(y.formula, days)); } catch (e) { err = e.message; }
+    return `<tr><td>${m.label}</td><td class="num"><input class="d" data-days="${m.key}" value="${days ?? ''}"></td><td class="num">${h}</td></tr>`;
+  }).join('');
+  try { evalFormula(y.formula, 20); } catch (e) { err = e.message; }
+  document.getElementById('modal').innerHTML = `
+    <h2>標準稼働時間</h2>
+    <div class="row"><label>年度</label><select id="fy">${[2026, 2027].map(v => `<option ${v === cfgYear ? 'selected' : ''} value="${v}">${v}年度</option>`).join('')}</select>
+      <span class="muted" style="font-size:11px">年度ごとに式を持つ</span></div>
+    <div class="row"><label>式</label><input class="f" id="formula" value="${y.formula}"></div>
+    <div class="err">${err}</div>
+    <table><thead><tr><th>月度</th><th class="num">稼働日</th><th class="num">標準稼働 h</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="foot"><button class="btn pri" id="cfgclose">閉じる</button></div>`;
+}
+function monthsOfFy(fy) {
+  // 4月始まりの年度として 4月度〜3月度を並べる（見本では 11〜1月度以外は空欄）
+  const out = [];
+  for (let i = 0; i < 12; i++) {
+    const mm = ((3 + i) % 12) + 1, yy = mm >= 4 ? fy : fy + 1;
+    out.push({ key: `${yy}-${String(mm).padStart(2, '0')}`, label: `${mm}月度` });
+  }
+  return out;
+}
+
+// ---- 操作 -------------------------------------------------------------------
+function toast(msg) {
+  const el = document.getElementById('toast'); el.textContent = msg; el.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 3500);
+}
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-m]'); if (tab) { cur = tab.dataset.m; render(); return; }
+  const s = e.target.closest('td[data-s]');
+  if (s) { const k = s.dataset.s; open.has(k) ? open.delete(k) : open.add(k); render(); return; }
+  const fx = e.target.closest('[data-fix]');
+  if (fx) { byId[fx.dataset.fix].sashizu = 'YYY'; render(); return; }
+  const c = e.target.closest('[data-confirm]');
+  if (c) {
+    const who = c.dataset.confirm;
+    STATE[cur].member[who] = { at: TODAY, snap: { ...(PLAN[cur][who] || {}) } };
+    toast(`${who} の計画を確定しました`); render(); return;
+  }
+  const u = e.target.closest('[data-undo]');
+  if (u) { delete STATE[cur].member[u.dataset.undo]; toast(`${u.dataset.undo} の確定を取り消しました`); render(); return; }
+  if (e.target.id === 'lock') {
+    STATE[cur].locked = { at: TODAY, by: MANAGER, map: Object.fromEntries(TASKS.map(t => [t.id, liveOf(t.id)])) };
+    toast(`🔒 確定しました（締め日 ${mo().deadline} までは解除できます）`); render(); return;
+  }
+  if (e.target.id === 'unlock') { STATE[cur].locked = null; toast('🔒 を解除しました。各自の確定は残っています'); render(); return; }
+  if (e.target.id === 'stdcfg') { cfgYear = mo().fy; renderCfg(); document.getElementById('mbg').style.display = 'flex'; return; }
+  if (e.target.id === 'cfgclose' || e.target.id === 'mbg') { document.getElementById('mbg').style.display = 'none'; render(); return; }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'fy') { cfgYear = +e.target.value; renderCfg(); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'formula') { STD[cfgYear].formula = e.target.value; const pos = e.target.selectionStart; renderCfg(); const el = document.getElementById('formula'); el.focus(); el.setSelectionRange(pos, pos); }
+  if (e.target.dataset.days) {
+    const v = e.target.value.trim(); const k = e.target.dataset.days;
+    if (v === '') delete STD[cfgYear].days[k]; else if (!isNaN(+v)) STD[cfgYear].days[k] = +v;
+    renderCfg(); const el = document.querySelector(`[data-days="${k}"]`); el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+  }
+});
+render();
+</script>
+</body>
+</html>

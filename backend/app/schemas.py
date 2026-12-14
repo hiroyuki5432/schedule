@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -746,3 +746,155 @@ class ActionOut(BaseModel):
     metric: dict[str, Any]
     owner_name: str = ""
     can_edit: bool = False
+
+
+# ---------------------------------------------------------------------------
+# 月次計画（指図 × 人）
+# ---------------------------------------------------------------------------
+class MonthlyMember(BaseModel):
+    id: int
+    name: str
+    status: Literal["draft", "confirmed", "stale"]
+    confirmed_at: Optional[datetime]
+    missing_code: list[str]
+
+
+class MonthlyLockInfo(BaseModel):
+    locked_at: datetime
+    locked_by_name: str
+
+
+class MonthlyGroup(BaseModel):
+    code: str
+    label: str
+    invalid: bool
+
+
+class MonthlyRow(BaseModel):
+    row_id: int
+    name: str
+    parent_name: Optional[str]
+    has_children: bool
+    code: Optional[str]
+    member_id: Optional[int]
+    hours: float
+    plan: Optional[float]
+
+
+class MonthlyStd(BaseModel):
+    hours: Optional[float]
+    days: Optional[float]
+    formula: str
+    fiscal_year: int
+    reason: str
+
+
+class StdHoursMonth(BaseModel):
+    period: str
+    days: Optional[float]
+    calendar_days: int
+    hours: Optional[float]
+
+
+class StdHoursOut(BaseModel):
+    fiscal_start_month: int
+    fiscal_year: int
+    formula: str
+    error: str
+    months: list[StdHoursMonth]
+
+
+class StdHoursSave(BaseModel):
+    fiscal_start_month: int = Field(ge=1, le=12)
+    fiscal_year: int = Field(ge=2000, le=2099)
+    formula: str = Field("", max_length=200)
+    days: dict[str, Optional[Annotated[float, Field(ge=0, le=31)]]] = Field(default_factory=dict)
+
+
+class SashizuItem(BaseModel):
+    value: str
+    label: str
+    invalid: bool
+    status: Literal["new", "update", "same"]
+    old_label: str
+    old_invalid: bool
+
+
+class SashizuSkipped(BaseModel):
+    row: int
+    reason: str
+
+
+class SashizuPreviewOut(BaseModel):
+    column_id: int
+    sheets: list[str]
+    sheet_name: str
+    header_row: int
+    headers: list[str]
+    code_column: int
+    name_column: int
+    invalid_column: int
+    items: list[SashizuItem]
+    not_in_file: list[str]
+    skipped: list[SashizuSkipped]
+
+
+class SashizuApplyItem(BaseModel):
+    value: str = Field(min_length=1, max_length=200)
+    label: str = Field("", max_length=200)
+    invalid: bool = False
+
+
+class SashizuApply(BaseModel):
+    column_id: int
+    items: list[SashizuApplyItem] = Field(max_length=500)
+
+
+class MonthlyPlanOut(BaseModel):
+    period: str
+    start: date
+    end: date
+    close_date: date
+    configured: bool
+    open: bool
+    lock: Optional[MonthlyLockInfo]
+    can_lock: bool
+    lock_blocker: str
+    std: MonthlyStd
+    members: list[MonthlyMember]
+    groups: list[MonthlyGroup]
+    rows: list[MonthlyRow]
+
+
+class MonthlyOption(BaseModel):
+    value: str
+    label: str = Field("", max_length=200)
+    invalid: bool = False
+
+
+class MonthlyColumn(BaseModel):
+    id: int
+    name: str
+    type: str
+    options: list[MonthlyOption]
+    redundant_children: int
+
+
+class MonthlySheet(BaseModel):
+    id: int
+    name: str
+    columns: list[MonthlyColumn]
+
+
+class MonthlyPlanSettingsOut(BaseModel):
+    sheet_id: Optional[int]
+    sashizu_column_id: Optional[int]
+    assignee_column_id: Optional[int]
+    sheets: list[MonthlySheet]
+
+
+class MonthlyPlanSettingsSave(BaseModel):
+    sheet_id: int
+    sashizu_column_id: int
+    assignee_column_id: int
+    options: list[MonthlyOption] = Field(default_factory=list)

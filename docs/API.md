@@ -246,3 +246,20 @@ backend と frontend の結合契約。両者はこの定義に従う。SPEC.md 
 2. snapshot(as-of) / changes（変化点）
 3. aggregate / export
 未実装は 501 か空応答＋ `STATUS.md` 反映ではなく、コード内 `TODO` で明示。
+
+## 月次計画
+
+- `GET /api/monthly-plan?period=YYYY-MM` — 月度の予定（省略時は今の月度）。行ごとに指図・担当・時間を返す。書き込みはしない。
+- `GET /api/monthly-plan/settings` — 使うシート・担当列・指図列と、候補の一覧。
+- `PUT /api/monthly-plan/settings`（管理者） — `{sheet_id, sashizu_column_id, assignee_column_id, options:[{value,label,invalid}]}`。指図列の子への引き継ぎはオフになる。
+- `POST /api/monthly-plan/clear-inherited`（管理者） — 親と同じ指図を持つ子タスクの値を空にする。`{cleared}`。
+- `POST|DELETE /api/monthly-plan/{YYYY-MM}/confirm` — 本人の確定（締め日までは上書き可）／取消。
+- `POST|DELETE /api/monthly-plan/{YYYY-MM}/lock`（管理者） — 🔒／解除（解除は締め日まで）。
+  どちらも新しい状態（`GET` と同じ形）を返す。できないときは 409 と理由。
+- `GET /api/monthly-plan/std-hours?fiscal_year=` — 年度の式と、月度ごとの稼働日・標準時間。
+- `POST /api/monthly-plan/std-hours/preview`（管理者） — 保存せずに計算。
+- `PUT /api/monthly-plan/std-hours`（管理者） — `{fiscal_start_month, fiscal_year, formula, days}` を保存。
+  月次計画の `GET` は `std`（`hours` が null なら `reason`）を含む。
+- `POST /api/monthly-plan/options/preview`（管理者、multipart） — 指図の一覧の Excel を読み、追加・変更・読めない行を返す
+  （書き込まない）。列番号は1始まり、`-1` は見出しから推測、`0` は使わない。
+- `POST /api/monthly-plan/options/apply`（管理者） — `{column_id, items}` を選択肢に反映する（追加と名称・無効の更新のみ）。

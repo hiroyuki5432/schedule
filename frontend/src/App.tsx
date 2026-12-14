@@ -11,6 +11,7 @@ import { AllUsersWorklogPage } from '@/pages/AllUsersWorklogPage'
 import { MyTasksPage } from '@/pages/MyTasksPage'
 import { WorkLogPage } from '@/pages/WorkLogPage'
 import { MembersPage } from '@/pages/MembersPage'
+import { MonthlyPlanPage } from '@/pages/MonthlyPlanPage'
 import { SheetSettingsPage } from '@/pages/SheetSettingsPage'
 
 function FullScreenMessage({ children }: { children: React.ReactNode }) {
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/annual" element={<AnnualPlanPage />} />
+        <Route path="/monthly" element={<MonthlyPlanPage />} />
         <Route path="/worklog" element={<WorkLogPage />} />
         <Route path="/all-worklog" element={<AllUsersWorklogPage />} />
         <Route path="/my-tasks" element={<MyTasksPage />} />

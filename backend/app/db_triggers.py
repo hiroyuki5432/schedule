@@ -38,6 +38,8 @@ NOTIFY_TABLES = (
     "cell_notes",
     "deleted_rows",
     "work_logs",
+    "monthly_confirmations",
+    "monthly_locks",
 )
 
 SORT_ORDER_FUNCTION = """
@@ -81,7 +83,7 @@ BEGIN
     oid := rec.org_id;
   ELSIF TG_TABLE_NAME IN ('effort_entries', 'row_milestones') THEN
     SELECT r.sheet_id INTO sid FROM rows r WHERE r.id = rec.row_id;
-  ELSIF TG_TABLE_NAME = 'work_logs' THEN
+  ELSIF TG_TABLE_NAME IN ('work_logs', 'monthly_confirmations', 'monthly_locks') THEN
     oid := rec.org_id;
   END IF;
   IF oid IS NULL AND sid IS NOT NULL THEN

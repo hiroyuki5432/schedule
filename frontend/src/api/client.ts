@@ -33,6 +33,16 @@ import type {
   WorkLogInput,
   WorklogFacts,
 } from '@/types/api'
+import type {
+  MonthlyPlan,
+  SashizuItem,
+  SashizuPreview,
+  SashizuReadOptions,
+  StdHoursSave,
+  StdHoursTable,
+  MonthlyPlanSettings,
+  MonthlyPlanSettingsSave,
+} from '@/types/monthlyPlan'
 
 // ---- Auth ----
 export const login = (email: string, password: string) =>
@@ -928,3 +938,42 @@ export const getAnalysisActions = () => http.get<AnalysisAction[]>('/api/analyti
 export const createAnalysisAction = (body: AnalysisActionInput) =>
   http.post<AnalysisAction>('/api/analytics/actions', body)
 export const deleteAnalysisAction = (id: string) => http.del<void>(`/api/analytics/actions/${id}`)
+
+// ---- 月次計画 ----
+export const getMonthlyPlan = (period: string | null) =>
+  http.get<MonthlyPlan>(period ? `/api/monthly-plan?period=${period}` : '/api/monthly-plan')
+export const getMonthlyPlanSettings = () =>
+  http.get<MonthlyPlanSettings>('/api/monthly-plan/settings')
+export const saveMonthlyPlanSettings = (body: MonthlyPlanSettingsSave) =>
+  http.put<MonthlyPlanSettings>('/api/monthly-plan/settings', body)
+export const clearInheritedSashizu = () =>
+  http.post<{ cleared: number }>('/api/monthly-plan/clear-inherited')
+export const confirmMonthlyPlan = (period: string) =>
+  http.post<MonthlyPlan>(`/api/monthly-plan/${period}/confirm`)
+export const cancelMonthlyPlan = (period: string) =>
+  http.del<MonthlyPlan>(`/api/monthly-plan/${period}/confirm`)
+export const lockMonthlyPlan = (period: string) =>
+  http.post<MonthlyPlan>(`/api/monthly-plan/${period}/lock`)
+export const unlockMonthlyPlan = (period: string) =>
+  http.del<MonthlyPlan>(`/api/monthly-plan/${period}/lock`)
+export const getStdHours = (fiscalYear: number) =>
+  http.get<StdHoursTable>(`/api/monthly-plan/std-hours?fiscal_year=${fiscalYear}`)
+export const previewStdHours = (body: StdHoursSave) =>
+  http.post<StdHoursTable>('/api/monthly-plan/std-hours/preview', body)
+export const saveStdHours = (body: StdHoursSave) =>
+  http.put<StdHoursTable>('/api/monthly-plan/std-hours', body)
+export function previewSashizuImport(file: File, o: SashizuReadOptions) {
+  const form = new FormData()
+  form.append('file', file)
+  if (o.sheetName) form.append('sheet_name', o.sheetName)
+  if (o.headerRow) form.append('header_row', String(o.headerRow))
+  form.append('code_column', String(o.codeColumn))
+  form.append('name_column', String(o.nameColumn))
+  form.append('invalid_column', String(o.invalidColumn))
+  return postForm<SashizuPreview>('/api/monthly-plan/options/preview', form)
+}
+export const applySashizuImport = (columnId: number, items: SashizuItem[]) =>
+  http.post<MonthlyPlanSettings>('/api/monthly-plan/options/apply', {
+    column_id: columnId,
+    items: items.map(({ value, label, invalid }) => ({ value, label, invalid })),
+  })

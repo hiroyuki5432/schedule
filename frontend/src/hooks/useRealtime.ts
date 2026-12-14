@@ -67,7 +67,12 @@ const NEVER_REFETCH = new Set([
 ])
 
 /** シートに関係なく、どこかが変われば読み直すもの。 */
-const GLOBAL_KEYS: QueryKey[] = [['my-tasks'], ['search']]
+const GLOBAL_KEYS: QueryKey[] = [
+  ['my-tasks'],
+  ['search'],
+  ['monthly-plan'],
+  ['monthly-plan-settings'],
+]
 
 function invalidate(qc: QueryClient, sheets: Set<string>, kinds: Set<string>, all: boolean) {
   if (all) {
