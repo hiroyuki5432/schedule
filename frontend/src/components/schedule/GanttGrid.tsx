@@ -1392,6 +1392,23 @@ export function GanttGrid({
     }
   }, [displayRows.length, attrW, lineIndex, lineXInGrid, scrollStorageKey])
 
+  // 基準週を過去に切り替える（live ↔ 過去）と、折りたたむ列数 `hidden` が変わり、
+  // 週の x 座標 = (列 - hidden) × 幅 が丸ごとずれる。scrollLeft をそのままにすると
+  // 見ていた週が画面から消えて「軸が変わった」ように見えるので、同じ週が同じ位置に
+  // 残るよう scrollLeft を `hidden` の差分だけ動かす。
+  // 初回の位置復元が終わる前は、復元側が位置を決めるので触らない。
+  const prevLayoutRef = useRef({ hidden, width: weekColWidth })
+  useLayoutEffect(() => {
+    const prev = prevLayoutRef.current
+    prevLayoutRef.current = { hidden, width: weekColWidth }
+    if (!didScrollRef.current) return
+    // 週表示↔月表示で列幅も変わるときは対象外（別の切替なので）。
+    if (prev.hidden === hidden || prev.width !== weekColWidth) return
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollLeft = Math.max(0, el.scrollLeft + (prev.hidden - hidden) * weekColWidth)
+  }, [hidden, weekColWidth])
+
   // Persist the horizontal scroll position (debounced) so it can be restored.
   useEffect(() => {
     const el = scrollRef.current
