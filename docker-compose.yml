@@ -61,7 +61,10 @@ services:
   # 使うときは .env に ASSIST_URL / ASSIST_KEY と AI の認証情報を入れて:
   #   docker compose --profile assist up -d --build
   assist:
-    build: ./assist
+    build:
+      context: ./assist
+      args:
+        ASSIST_CLI: ${ASSIST_CLI:-claude}
     restart: unless-stopped
     profiles: ["assist"]
     environment:
@@ -69,6 +72,7 @@ services:
       ASSIST_KEY: ${ASSIST_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
     # ホストへはポートを出さない（backend だけが呼ぶ）。
 
   frontend:

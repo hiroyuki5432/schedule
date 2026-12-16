@@ -1,7 +1,7 @@
 """AI の CLI（Claude Code / Copilot）を1回動かして答えを返す。
 
 道具は自分の MCP（tools.py）だけを許し、shell とファイル書き込みは禁じる。作業フォルダは毎回空。
-Copilot 向けの起動指定は公式の説明に合わせただけで、実機では確かめていない。
+Copilot 向けの起動指定は偽のモデルで確かめただけで、GitHub の認証を通した実機では未確認。
 Codex は shell の読み取りを止められないので対応しない。
 """
 import json
@@ -57,7 +57,10 @@ def _base_command(cli: str, prompt: str, work: Path, server: dict) -> tuple[list
         cfg = work / "mcp.json"
         cfg.write_text(json.dumps({"mcpServers": {"app": {
             "type": "local", "tools": ["*"], **server}}}), encoding="utf-8")
-        return (["copilot", "-p", prompt, "-s", "--no-color", "--no-ask-user",
+        # --available-tools が無いと shell・view・web_fetch なども AI に見える（1.0.128 で確認）。
+        return (["copilot", "-p", prompt, "-s", "--no-color", "--no-ask-user", "--no-auto-update",
+                 "--available-tools=app",
+                 "--secret-env-vars=COPILOT_GITHUB_TOKEN,GH_TOKEN,GITHUB_TOKEN",
                  "--disable-builtin-mcps", "--no-custom-instructions",
                  f"--additional-mcp-config=@{cfg}", "--allow-tool=app",
                  "--deny-tool=shell", "--deny-tool=write"], None)

@@ -28,6 +28,20 @@ docker compose --profile assist up -d --build
 - `docker-compose.offline.yml` も同じ。**`docker-compose.prod.yml`（EC2・GHCR）には入れていない**
   （assist のイメージを CI で作る変更が要る）。
 
+### GitHub Copilot を使う場合
+
+```
+ASSIST_URL=http://assist:8200
+ASSIST_KEY=長いランダム文字列
+ASSIST_CLI=copilot
+COPILOT_GITHUB_TOKEN=github_pat_...
+```
+
+- トークンは GitHub の Settings → Developer settings → Fine-grained tokens で作り、
+  Account permissions の「Copilot Requests」を付ける。`ghp_` で始まる classic トークンは使えない。
+- Copilot を使える契約のアカウントが必要。利用量はトークンの持ち主に集まる。
+- `ASSIST_CLI` を切り替えたら `--build` で作り直す（入れる CLI が変わる）。
+
 ## しくみ
 
     画面 → backend /api/assist/ask（裏のスレッド）→ assist コンテナが CLI を1回起動
@@ -46,4 +60,5 @@ docker compose --profile assist up -d --build
 - コンテナを使わず、CLI にログイン済みの PC で受付を直接動かすこともできる。
   `ASSIST_CLI=claude`・`ASSIST_KEY`・`ASSIST_HOST=127.0.0.1` を入れて `python -m assist.receiver`、
   backend 側は `ASSIST_URL=http://host.docker.internal:8200` と、その PC から backend を呼べる `ASSIST_API_URL`。
-- `ASSIST_CLI=copilot` の起動指定は実機で確かめていない。
+- `ASSIST_CLI=copilot` は Copilot CLI 1.0.128 と偽のモデルで、道具が `app` の読み取りだけになることを確かめた。
+  GitHub の認証を通した実機では未確認。
